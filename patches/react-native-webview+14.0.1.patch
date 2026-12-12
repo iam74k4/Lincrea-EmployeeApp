@@ -1,0 +1,29 @@
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.m b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+index 3890426..90f07d6 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewImpl.m
++++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+@@ -1587,6 +1587,24 @@ didFinishNavigation:(WKNavigation *)navigation
+   }
+ 
+   if (_onLoadingFinish) {
++    if (@available(iOS 11.0, *)) {
++      if (_sharedCookiesEnabled) {
++        // Copy the web view's cookies to sharedHTTPCookieStorage before reporting the page as loaded.
++        // cookiesDidChangeInCookieStore: copies them later and asynchronously, so an app that removes the
++        // web view as soon as a page has loaded (a sign-in sheet) could lose the cookies set just before.
++        __weak RNCWebViewImpl *weakSelf = self;
++        [webView.configuration.websiteDataStore.httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
++          for (NSHTTPCookie *cookie in cookies) {
++            [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookie:cookie];
++          }
++          RNCWebViewImpl *strongSelf = weakSelf;
++          if (strongSelf && strongSelf->_onLoadingFinish) {
++            strongSelf->_onLoadingFinish([strongSelf baseEvent]);
++          }
++        }];
++        return;
++      }
++    }
+     _onLoadingFinish([self baseEvent]);
+   }
+ }

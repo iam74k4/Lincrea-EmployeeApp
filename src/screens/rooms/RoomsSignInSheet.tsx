@@ -3,8 +3,10 @@
 // WebView には Microsoft の画面だけを出し、メールアドレスを login_hint で渡すので、入れるのはパスワード（と多要素認証）だけ。
 // 自動で進められないとき（メールアドレスが分からない・SSO が断った）だけ、メールアドレスの欄を出す。Microsoft の画面からも
 // 「メールアドレスを変更」で欄に戻れる。
-// CoCoToru の画面に着いたら、サインインできたこと（入ったのが、そのメールアドレスの人か）をアプリの通信で確かめて閉じる（止まっていた読み込みが続く）。
+// CoCoToru の画面を読み終えたら、サインインできたこと（入ったのが、そのメールアドレスの人か）をアプリの通信で確かめて閉じる（止まっていた読み込みが続く）。
 // WebView は開くたびに新しい保存域を使うが、iPhone はアプリの通信のクッキーを写して始まり、Android はアプリとクッキーを共有する。
+// iPhone で WebView が受け取ったクッキー（SSO の印）は、画面を読み終えたと知らせる前にアプリの通信へ写る（patches/react-native-webview の直し）。
+// そこで、閉じるのは読み終えたとき（onLoad）だけにする。読み始め（onNavigationStateChange は読み始めにも来る）で閉じると、印が写らない。
 // 前の人のサインインは、ログアウトと別の人のログインの前に、端末のクッキーごと消す（src/rooms/roomsSource.ts）。
 // CoCoToru・SSO・Microsoft のサインインの画面のほかは開かない（規約などのリンクは、端末のブラウザーで開く）。
 // SSO の「ログイン情報を保存する」を付けるので、次からは最後に使ってから 30 日のうちなら、このシートは出ない。
@@ -166,7 +168,8 @@ function RoomsSignInSheet() {
                 return false;
               }}
               startInLoadingState
-              onNavigationStateChange={(nav) => {
+              // 読み終えたとき（iPhone は、WebView のクッキーをアプリの通信へ写したあと）だけ
+              onLoad={({ nativeEvent: nav }) => {
                 if (!nav.loading && reachedRooms(nav.url)) finish();
               }}
               onError={() => failed(new Error('サインイン画面を読み込めませんでした。通信環境の良い場所で再度お試しください。'))}
