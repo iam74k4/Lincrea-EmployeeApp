@@ -1,4 +1,6 @@
 import type { MyApp } from '../models/myApp';
+import { DEMO_APPS } from '../demo/demoApps';
+import { appsBySystem, systemOf, withExtraApps } from '../myApps/extraApps';
 import { appOrder, displayName, knownApp } from '../myApps/knownApps';
 
 /** サーバーが決める、アプリケーション ID（logicName）だけが違う、作り物のアプリ */
@@ -22,5 +24,31 @@ describe('knownApp: 知っているアプリ', () => {
       expect(displayName(app(id))).toEqual({ name: '元の名前', subtitle: '元の説明' });
       expect(appOrder(app(id))).toBe(99);
     }
+  });
+});
+
+describe('マイアプリの枠（システムごとに分ける）', () => {
+  it('会議室予約は CoCoToru、ほか（知らないアプリも）は EZCraft', () => {
+    expect(systemOf(app('CoCoToru'))).toBe('CoCoToru');
+    expect(systemOf(app('L_Tims'))).toBe('EZCraft');
+    expect(systemOf(app('L_Unknown'))).toBe('EZCraft');
+    for (const id of ['constructor', 'toString', '__proto__']) expect(systemOf(app(id))).toBe('EZCraft');
+  });
+
+  it('EZCraft の枠が先、CoCoToru の枠があと。枠の中は渡した順のまま。アプリのない枠は出さない', () => {
+    const list = withExtraApps([app('L_Tims'), app('L_Payslip')]);
+    expect(appsBySystem(list).map((g) => [g.system, g.apps.map((a) => a.logicName)])).toEqual([
+      ['EZCraft', ['L_Tims', 'L_Payslip']],
+      ['CoCoToru', ['CoCoToru']],
+    ]);
+    expect(appsBySystem([app('L_Tims')]).map((g) => g.system)).toEqual(['EZCraft']);
+    expect(appsBySystem([])).toEqual([]);
+  });
+
+  it('デモでも、会議室予約は CoCoToru の枠に出る', () => {
+    expect(appsBySystem(DEMO_APPS).map((g) => [g.system, g.apps.length])).toEqual([
+      ['EZCraft', DEMO_APPS.length - 1],
+      ['CoCoToru', 1],
+    ]);
   });
 });

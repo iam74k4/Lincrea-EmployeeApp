@@ -4,9 +4,9 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  FlatList,
   Pressable,
   RefreshControl,
+  SectionList,
   StyleSheet,
   Text,
   View,
@@ -22,6 +22,7 @@ import { MyAppRow } from '../components/MyAppRow';
 import { useWithSession } from '../components/ui/useServerData';
 import { Icon } from '../platform/icons';
 import { appOrder, displayName, knownApp } from '../myApps/knownApps';
+import { appsBySystem } from '../myApps/extraApps';
 import { useSession } from '../session/SessionContext';
 import { isDemoSession } from '../demo/demoAccount';
 import { DEMO_APPS } from '../demo/demoApps';
@@ -157,6 +158,9 @@ export function MyAppsScreen() {
     );
   }, [apps, query]);
 
+  // システムごとの枠（EZCraft のアプリと、CoCoToru の会議室予約）。ログインも別々なので、見出しで分ける
+  const sections = useMemo(() => appsBySystem(visibleApps).map((group) => ({ title: group.system, data: group.apps })), [visibleApps]);
+
   // ④ 近道。使えるアプリ（一覧にあって稼働中）のものだけ。検索しているあいだは出さない
   const shortcuts = useMemo(
     () => (query.trim() ? [] : SHORTCUTS.filter((s) => apps?.some((app) => app.logicName === s.app && app.isAvailable))),
@@ -225,13 +229,22 @@ export function MyAppsScreen() {
         }}
       />
       {/* 大きな見出しが縮む動きのために、一覧はこの画面のいちばん外側に置く */}
-      <FlatList
+      <SectionList
         style={styles.list}
-        data={visibleApps}
+        sections={sections}
         keyExtractor={(app) => app.id}
-        renderItem={({ item, index }) => (
-          <MyAppRow app={item} onPress={() => openApp(item)} first={index === 0} last={index === visibleApps.length - 1} />
+        renderItem={({ item, index, section }) => (
+          <MyAppRow app={item} onPress={() => openApp(item)} first={index === 0} last={index === section.data.length - 1} />
         )}
+        renderSectionHeader={({ section }) => (
+          <Text
+            style={[styles.sectionTitle, section !== sections[0] ? styles.laterSection : shortcuts.length === 0 && styles.firstSectionAlone]}
+            accessibilityRole="header"
+          >
+            {section.title}
+          </Text>
+        )}
+        stickySectionHeadersEnabled={false}
         ItemSeparatorComponent={RowSeparator}
         contentContainerStyle={styles.listContent}
         ListHeaderComponent={
@@ -279,7 +292,6 @@ export function MyAppsScreen() {
                   ))}
                 </View>
               )}
-              {shortcuts.length > 0 && visibleApps.length > 0 && <Text style={styles.sectionTitle}>アプリ</Text>}
             </View>
           ) : undefined
         }
@@ -392,6 +404,10 @@ function createStyles(c: Colors) {
       paddingTop: 8,
       paddingBottom: 8,
     },
+    // 2 つ目からの枠の見出しは、上のカードとのあいだを空ける
+    laterSection: { paddingTop: 24 },
+    // 近道がない（検索中など）ときの、いちばん上の見出し
+    firstSectionAlone: { paddingTop: 16 },
     // よく使う: 1枚のカードに、4つを同じ幅で横に並べる
     shortcuts: {
       flexDirection: 'row',
