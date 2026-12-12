@@ -1,4 +1,5 @@
-// EZCraft のマイアプリには出てこないが、一覧に並べるアプリ（ほかのシステムを、このアプリの画面で使うもの）。
+// EZCraft のマイアプリには出てこないが、一覧に並べるアプリ（ほかのシステムを、このアプリの画面で使うもの）と、
+// マイアプリの一覧の枠（どのシステムのアプリか。システムごとに見出しを付けて分ける）。
 // 名前・アイコン・開く画面は、ほかのアプリと同じく src/myApps/knownApps.ts で決める（ここのアプリケーション ID で引く）。
 import type { MyApp } from '../models/myApp';
 
@@ -24,4 +25,21 @@ export const EXTRA_APPS: readonly MyApp[] = [ROOMS_APP];
 /** EZCraft の一覧に、ここのアプリを足す（同じ ID が EZCraft にあれば、EZCraft のほうを使う） */
 export function withExtraApps(apps: readonly MyApp[]): MyApp[] {
   return [...apps, ...EXTRA_APPS.filter((e) => !apps.some((a) => a.logicName === e.logicName))];
+}
+
+/** マイアプリの一覧の枠。見出しにシステムの名前を出し、この順に並べる（ログインも別々のシステム） */
+export const APP_SYSTEMS = ['EZCraft', 'CoCoToru'] as const;
+export type AppSystem = (typeof APP_SYSTEMS)[number];
+
+/** EZCraft でないアプリの、システム（アプリケーション ID で引く。Map なので constructor などの名前にも当たらない） */
+const SYSTEM_OF = new Map<string, AppSystem>([[ROOMS_APP.logicName, 'CoCoToru']]);
+
+/** そのアプリのシステム（ここで決めていないものは、EZCraft のマイアプリのアプリ） */
+export function systemOf(app: MyApp): AppSystem {
+  return SYSTEM_OF.get(app.logicName) ?? 'EZCraft';
+}
+
+/** 一覧をシステムごとの枠に分ける（APP_SYSTEMS の順。枠の中は渡した順のまま。アプリのない枠は出さない） */
+export function appsBySystem(apps: readonly MyApp[]): { system: AppSystem; apps: MyApp[] }[] {
+  return APP_SYSTEMS.map((system) => ({ system, apps: apps.filter((app) => systemOf(app) === system) })).filter((group) => group.apps.length > 0);
 }

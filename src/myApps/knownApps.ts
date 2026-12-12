@@ -11,7 +11,7 @@ export type KnownApp = {
   name: string;
   subtitle: string;
   icon: IconName;
-  /** 一覧に並べる順（小さいほど上。よく使うものを上に） */
+  /** 一覧に並べる順（システムごとの枠の中で、小さいほど上。よく使うものを上に。枠は src/myApps/extraApps.ts） */
   order: number;
   /** アプリの画面（RN）。ないアプリ（管理者向けなど）は、マイアプリで「Web で使ってください」と知らせる */
   route?: NativeRoute;
