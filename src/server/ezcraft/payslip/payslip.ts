@@ -2,6 +2,8 @@
 // SQL と書く値は、ページと同じ（private/specs/payslip-juminzei.md）。明細の値と社員番号は Blowfish の暗号なので、
 // 自分の社員番号を同じ暗号にして引き、読んだ値は復号して返す（鍵は src/server/ezcraft/payslip/pageSecrets.ts）。
 // 値・SQL・URL はログに出さない。
+import { slash } from '../../../core/calendar';
+import { japanTime } from '../../../core/clock';
 import { isPayslipKind, type PayslipCells, type PayslipEntry, type PayslipHeader, type WithholdingFields } from '../../../models/payslip';
 import { PAYSLIP_MAIN } from '../screens';
 import { getData, getUrlStatus, ShapeError } from '../session/client';
@@ -183,10 +185,8 @@ export async function fetchPayslipHeader(empNo: string, date: string, options: R
 
 /** 見た記録（ページの insOpeLog。LP_ope_log に 1 行。失敗しても先へ進む＝呼ぶ側で待たない） */
 export async function insertPayslipLog(empNo: string, ope: 'メイン画面' | 'PDF表示', detail: string, now: Date): Promise<void> {
-  const two = (n: number) => String(n).padStart(2, '0');
-  const date = `${now.getFullYear()}/${two(now.getMonth() + 1)}/${two(now.getDate())}`;
-  const time = `${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`;
-  await insertOutside(screen, 'LP_ope_log', [{ ope, emp_cd: empNo, ope_date: date, ope_time: time, ope_naiyo: detail }]);
+  const { date, time } = japanTime(now); // 端末の時間帯によらず日本の時刻
+  await insertOutside(screen, 'LP_ope_log', [{ ope, emp_cd: empNo, ope_date: slash(date), ope_time: time, ope_naiyo: detail }]);
 }
 
 /**

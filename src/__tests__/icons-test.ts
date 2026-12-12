@@ -42,6 +42,8 @@ const EXPECTED: Record<string, { ios: string; android: string }> = {
   briefcase: { ios: 'briefcase', android: 'work' },
   'document-check': { ios: 'checkmark.rectangle.portrait', android: 'assignment_turned_in' },
   'person-check': { ios: 'person.crop.circle.badge.checkmark', android: 'how_to_reg' },
+  door: { ios: 'door.left.hand.open', android: 'meeting_room' },
+  list: { ios: 'list.bullet', android: 'format_list_bulleted' },
 };
 
 describe('アイコンの名前（src/platform/icons.tsx）', () => {

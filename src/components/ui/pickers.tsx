@@ -12,6 +12,7 @@ import { ReloginHost } from '../ReloginSheet';
 import { Button, OnGlass } from './kit';
 import { Icon } from '../../platform/icons';
 import { MODAL_REPORTS_DISMISS } from '../../platform/modal';
+import { japanTime, todayString } from '../../core/clock';
 import { matchesWords } from '../../core/text';
 import { sizes, useColors } from '../../core/theme';
 
@@ -221,6 +222,7 @@ export function DateField({
   max,
   allowClear,
   disabled,
+  isClosed,
 }: {
   label: string;
   value: string;
@@ -230,6 +232,8 @@ export function DateField({
   max?: string;
   allowClear?: boolean;
   disabled?: boolean;
+  /** 選べない日（土日・祝日 など） */
+  isClosed?: (date: string) => boolean;
 }) {
   const c = useColors();
   const [open, setOpen] = useState(false);
@@ -241,6 +245,7 @@ export function DateField({
           value={value}
           min={min}
           max={max}
+          isClosed={isClosed}
           onPick={(d) => {
             onChange(d);
             setOpen(false);
@@ -284,13 +289,31 @@ export function MultiDateField({ label, values, onChange, first, min }: { label:
   );
 }
 
-/** 月のカレンダー（前の月・次の月へ送れる）。selected を渡すと、value ではなくその日々に印を付ける（いくつも選ぶとき） */
-export function Calendar({ value, onPick, min, max, selected: picked }: { value: string; onPick: (date: string) => void; min?: string; max?: string; selected?: readonly string[] }) {
+/**
+ * 月のカレンダー（前の月・次の月へ送れる）。selected を渡すと、value ではなくその日々に印を付ける（いくつも選ぶとき）。
+ * min・max の外と isClosed の日は選べない
+ */
+export function Calendar({
+  value,
+  onPick,
+  min,
+  max,
+  selected: picked,
+  isClosed,
+}: {
+  value: string;
+  onPick: (date: string) => void;
+  min?: string;
+  max?: string;
+  selected?: readonly string[];
+  isClosed?: (date: string) => boolean;
+}) {
   const c = useColors();
-  const start = value || iso(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+  // 今日は、端末の時間帯によらず日本の暦の日
+  const today = todayString();
+  const start = value || today;
   const [year, setYear] = useState(Number(start.slice(0, 4)));
   const [month0, setMonth0] = useState(Number(start.slice(5, 7)) - 1);
-  const today = iso(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
   const cells = useMemo(() => {
     const first = new Date(year, month0, 1).getDay();
     const days = new Date(year, month0 + 1, 0).getDate();
@@ -329,7 +352,7 @@ export function Calendar({ value, onPick, min, max, selected: picked }: { value:
             {cells.slice(r * 7, r * 7 + 7).map((d, j) => {
               const i = r * 7 + j;
               if (!d) return <View key={`e${i}`} style={styles.cell} />;
-              const out = (min && d < min) || (max && d > max);
+              const out = (min && d < min) || (max && d > max) || isClosed?.(d);
               const selected = picked ? picked.includes(d) : d === value;
               return (
                 <Pressable
@@ -626,9 +649,9 @@ function minutesIn(text: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-/** いまの時刻を 5 分に丸めた分（終わりの時刻を空から開いたときの始めの値。いま帰る） */
+/** いまの時刻（日本の時刻）を 5 分に丸めた分（終わりの時刻を空から開いたときの始めの値。いま帰る） */
 export function nowMinutes(now: Date = new Date()): number {
-  return Math.min(23 * 60 + 55, now.getHours() * 60 + Math.round(now.getMinutes() / 5) * 5);
+  return Math.min(23 * 60 + 55, Math.round(japanTime(now).minutes / 5) * 5);
 }
 
 const DIAL_ROW = 44;
@@ -811,6 +834,7 @@ export function TimeField({
   duration,
   chip,
   placeholder = '選択',
+  step = 1,
 }: {
   label: string;
   value: string;
@@ -819,6 +843,8 @@ export function TimeField({
   disabled?: boolean;
   startAt?: number;
   duration?: boolean;
+  /** 分の刻み（会議室の予約は 15 分。1 なら 00〜59 のすべて）。60 を割り切れる数 */
+  step?: number;
   /** 行ではなく、行の中に並べる小さな欄にする（PickerChip。TimeRange が使う） */
   chip?: boolean;
   /** 空のときの字（何を入れる欄か。日付の欄と同じく「選択」、範囲は「開始」「終了」）。読むだけのときは「—」 */
@@ -829,13 +855,14 @@ export function TimeField({
   const [picked, setPicked] = useState(0);
   const begin = () => {
     const cur = minutesIn(value);
-    setPicked(Math.min(DIAL_MAX, cur ?? Math.max(0, startAt)));
+    // 刻みのある欄は、刻みにそろえてから開く（ダイヤルにない分から始めない）
+    setPicked(Math.min(DIAL_MAX, Math.round((cur ?? Math.max(0, startAt)) / step) * step));
     setOpen(true);
   };
   const h = Math.floor(picked / 60);
   const m = picked % 60;
   const hours = useMemo(() => Array.from({ length: 25 }, (_, i) => ({ label: duration ? String(i) : String(i).padStart(2, '0'), value: i })), [duration]);
-  const minutes = useMemo(() => Array.from({ length: 60 }, (_, i) => ({ label: String(i).padStart(2, '0'), value: i })), []);
+  const minutes = useMemo(() => Array.from({ length: Math.floor(60 / step) }, (_, i) => ({ label: String(i * step).padStart(2, '0'), value: i * step })), [step]);
   const pickHour = useCallback((v: number) => setPicked((p) => v * 60 + (p % 60)), []);
   const pickMinute = useCallback((v: number) => setPicked((p) => Math.floor(p / 60) * 60 + v), []);
   const shown = duration && value ? `${Number(value.slice(0, value.indexOf(':')))}:${value.slice(-2)}` : value;
@@ -884,7 +911,7 @@ export function TimeField({
 
 /** 時刻の欄（TimeField）の始まりと終わり */
 /** placeholder は空のときの字（省くと、範囲では「開始」「終了」、時刻 1 つでは「選択」） */
-export type TimeEnd = { label: string; value: string; onChange: (time: string) => void; startAt?: number; placeholder?: string };
+export type TimeEnd = { label: string; value: string; onChange: (time: string) => void; startAt?: number; placeholder?: string; step?: number };
 
 /**
  * 始まりと終わりの時刻を 1 行に並べる欄（勤務 09:00 〜 18:00）。押した側の時刻のダイヤルが開く（題は from・to の label）。
@@ -898,13 +925,13 @@ export function TimeRange({ label, from, to, first, disabled, trailing }: { labe
       <Text style={[styles.rangeLabel, { color: c.text }]} numberOfLines={1}>
         {label}
       </Text>
-      <TimeField chip label={from.label} value={from.value} onChange={from.onChange} startAt={from.startAt} disabled={disabled} placeholder={from.placeholder ?? (to ? '開始' : '選択')} />
+      <TimeField chip label={from.label} value={from.value} onChange={from.onChange} startAt={from.startAt} step={from.step} disabled={disabled} placeholder={from.placeholder ?? (to ? '開始' : '選択')} />
       {to ? (
         <>
           <Text style={[styles.rangeSep, { color: c.textSecondary }]} accessible={false}>
             〜
           </Text>
-          <TimeField chip label={to.label} value={to.value} onChange={to.onChange} startAt={to.startAt} disabled={disabled} placeholder={to.placeholder ?? '終了'} />
+          <TimeField chip label={to.label} value={to.value} onChange={to.onChange} startAt={to.startAt} step={to.step} disabled={disabled} placeholder={to.placeholder ?? '終了'} />
         </>
       ) : null}
       {trailing}

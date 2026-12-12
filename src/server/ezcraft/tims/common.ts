@@ -6,6 +6,7 @@ import { toEmployee } from '../employee';
 import { fetchHolidays } from '../holidays';
 import { getData, sendMail, type Mail, type RunScreen, type Row } from '../session/client';
 import { sql } from '../session/sql';
+import { japanTime } from '../../../core/clock';
 import { SERVER_URL } from '../../../core/config';
 import { calendarDateOf, countOf, textOf } from '../values';
 import { monthEnd, slash } from '../../../core/calendar';
@@ -225,13 +226,10 @@ export function toMonthSummary(r: Row | undefined): MonthSummary {
   };
 }
 
-/** 今の日時（ページの Sys.today().text と Sys.now().toStr('hh:mm')） */
+/** 今の日時（ページの Sys.today().text と Sys.now().toStr('hh:mm')）。端末の時間帯によらず日本の時刻 */
 export function nowStamp(now: Date = new Date()): { date: string; time: string; compact: string } {
-  const p = (n: number) => String(n).padStart(2, '0');
-  const date = `${now.getFullYear()}/${p(now.getMonth() + 1)}/${p(now.getDate())}`;
-  const time = `${p(now.getHours())}:${p(now.getMinutes())}`;
-  const compact = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
-  return { date, time, compact };
+  const j = japanTime(now);
+  return { date: slash(j.date), time: j.time.slice(0, 5), compact: `${j.date}${j.time}`.replace(/[-:]/g, '') };
 }
 
 /** 会社のサーバーの、勤怠の画面の URL（メールに書く。ページの location.origin + pathname と同じ形） */

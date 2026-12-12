@@ -17,9 +17,9 @@ import { NetworkError, SessionExpiredError } from '../server/http';
 export type Reauth = 'ok' | 'offline' | 'cancelled' | 'signedOut';
 
 /** 入り直さずにシートを閉じたときの失敗の文（読み込みの画面・保存の知らせに出す） */
-export const LOGIN_NEEDED = 'ログインが切れたままです。もう一度お試しいただくと、ログインし直せます。';
+export const LOGIN_NEEDED = 'ログインの有効期限が切れています。再度お試しいただくと、ログインし直せます。';
 /** 入り直したのに、また切れていると言われたときの文（何度も聞き直さずに、失敗として出す。止まったままにしない） */
-export const STILL_EXPIRED = 'ログインし直しましたが、サーバーに受け付けられませんでした。少し待ってから、もう一度お試しください。';
+export const STILL_EXPIRED = 'ログインし直しましたが、サーバーに受け付けられませんでした。しばらくしてから再度お試しください。';
 
 /**
  * work をして、ログインが切れていたら入り直し、もう一度だけ work をする（src/components/ui/useServerData.ts の useWithSession）。
@@ -76,6 +76,6 @@ export async function reloginWithPassword(username: string, password: string): P
     return { ok: true };
   } catch (e) {
     if (e instanceof LoginError) return { ok: false, offline: false, message: e.message };
-    return { ok: false, offline: true, message: '通信できませんでした。電波のよい所でもう一度お試しください。' };
+    return { ok: false, offline: true, message: '通信できませんでした。通信環境の良い場所で再度お試しください。' };
   }
 }

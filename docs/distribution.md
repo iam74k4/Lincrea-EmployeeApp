@@ -87,7 +87,8 @@ LINCREA は TestFlight で配る。develop にプルリクエストをマージ�
 - ユーザー名 `appreview`、パスワード `LincreaDemo2026`（src/demo/demoAccount.ts。リポジトリは公開なので誰でも分かるが、見本のデータしか出ない）
 - デモで見られるもの: マイアプリの一覧と「よく使う」、勤怠 TiMS（勤務表・1日の登録・勤務表申請・各種申請と取り下げ・承認待ち）、
   給与・賞与明細（デモでは明細のパスワードを聞かない）、住民税の通知書、健康診断（予約・受診・配偶者の受診）、資格取得者の検索、
-  Walk the Talk（歩数入力を開くと、ヘルスケアの歩数が今日までの欄に入る。目標歩数・ランキング）
+  Walk the Talk（歩数入力を開くと、ヘルスケアの歩数が今日までの欄に入る。目標歩数・ランキング）、
+  会議室予約（空き状況の時間割・空いている所の長押しで時間を選ぶ・予約・変更・取消・予約一覧。CoCoToru にはつながず、サインインのシートも出ない）
 - 登録・申請は、アプリのメモリの中の見本に入るだけ（アプリを閉じるか、ログアウトすると初めに戻る）。Face ID でのログインは、デモでは使わない
 - マイアプリの上に「デモ: 見本のデータです」と出る（デモは、各機能の `*Source.ts` が src/demo/ の見本を返す。サーバーには一度も問い合わせない）
 
@@ -108,6 +109,9 @@ Things to try after signing in:
 - Health check (健康診断): book a checkup and enter results
 - Walk the Talk: open a week in 歩数の記録; steps up to today are filled in
   from HealthKit (read only; the app never writes to HealthKit)
+- Meeting rooms (会議室予約): a day grid per room; long-press a free slot to
+  pick a time, then book it. Bookings can be changed or cancelled (sample data
+  only; the real system is not contacted)
 - Face ID sign-in is available for real accounts only
 ```
 
@@ -225,6 +229,12 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
   アプリの中のプライバシーの書類（app.json の `ios.privacyManifests`）にも、同じことを書いてある。
   ほかに、ログインのユーザー名（「識別子」の「ユーザ ID」。アプリの機能のため・名前と結びつく）も答えるかを、審査に出す前に決める
   （決めたら、app.json の `ios.privacyManifests` にも同じものを足す）
+- **会社のメールアドレス（会議室予約）**: CoCoToru へのサインインで、会社のメールアドレス（前に使ったもの、なければ TiMS の社員の表のもの）を
+  会社の SSO（sso.ttksv.com）へ送り、Microsoft のサインインの画面に `login_hint` として渡す。次のサインインのために、端末にも覚える
+  （AsyncStorage の `rooms.account`。秘密ではない）。サインインの印（SSO の 30 日のクッキー）は端末のクッキーに残る。
+  アプリからログアウトしたときと、別の人がログインする前に、端末のクッキーをすべて消す。Android は端末のバックアップを止めている
+  （app.json の `android.allowBackup: false`。印を新しい端末へ写さない）。iPhone のバックアップには入る（暗号化され、同じ Apple ID でしか戻せない）。
+  「App のプライバシー」の「連絡先情報」の「メールアドレス」（アプリの機能のため・名前と結びつく）を答えるかも、審査に出す前に決める
 - **輸出の規制**（暗号）: 通信の暗号（HTTPS）とログインだけなので「使っていない」（app.json の `usesNonExemptEncryption: false`）
 - **アカウントの削除**: アプリの中でアカウントを作らない（会社が作る）ので、削除の仕組みは要らない
 - 審査に出したら、すぐ develop の `version` を上げる（上の「版の名前と番号」）

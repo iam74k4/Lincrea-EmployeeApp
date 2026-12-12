@@ -48,6 +48,9 @@ const GLYPHS = {
   briefcase: { ios: 'briefcase', android: 'work' },
   'document-check': { ios: 'checkmark.rectangle.portrait', android: 'assignment_turned_in' },
   'person-check': { ios: 'person.crop.circle.badge.checkmark', android: 'how_to_reg' },
+  // 会議室予約（src/screens/rooms/）
+  door: { ios: 'door.left.hand.open', android: 'meeting_room' },
+  list: { ios: 'list.bullet', android: 'format_list_bulleted' },
 } as const satisfies Record<string, Glyph>;
 
 /** アイコンの名前（意味の名前。端末ごとの名前ではない） */

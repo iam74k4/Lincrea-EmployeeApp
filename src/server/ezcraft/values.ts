@@ -1,6 +1,5 @@
 // 内部の口の返事の値（行の1つの欄）を、アプリの型に直す小さな道具。返事の生の形を知るのは server/ezcraft/ の中だけ。
-
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+import { japanTime } from '../../core/clock';
 
 /**
  * サーバーの日付を 'YYYY-MM-DD' にする（読めなければ null）。
@@ -14,7 +13,7 @@ export function calendarDateOf(value: unknown): string | null {
   if (/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/.test(text)) {
     const time = Date.parse(text);
     if (Number.isNaN(time)) return null;
-    return new Date(time + JST_OFFSET_MS).toISOString().slice(0, 10);
+    return japanTime(new Date(time)).date;
   }
   const m = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[ T])/);
   if (!m) return null;

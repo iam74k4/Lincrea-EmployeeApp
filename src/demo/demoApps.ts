@@ -18,6 +18,7 @@ const app = (logicName: string, formName: string, name: string, description: str
 
 export const DEMO_APPS: MyApp[] = [
   app('L_Tims', 'frmLTiMSTop', '£-TiMS 勤怠管理', '勤務表・各種申請'),
+  app('CoCoToru', '', '会議室予約', 'CoCoToru の会議室予約'),
   app('L_Payslip', 'LP_main', '給与・賞与明細', '給与・賞与明細の照会'),
   app('L_HealthCare', 'frmHealthTop', '健康診断', '健康診断の予約と結果'),
   app('L_Payslip_Juminzei', 'LPJZ_Main', '住民税特別徴収税額通知書', '住民税の通知書'),

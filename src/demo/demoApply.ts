@@ -1,7 +1,7 @@
 // 審査用のデモの申請・承認（サーバーには聞かない。src/demo/demoAccount.ts）。申請は端末のメモリに持ち、勤務表の見本（demoAttendance）にも出る。
 import { applyTitle, fieldsOf, type ApplyDraft, type ApplyForm } from '../apply/applyRules';
 import { isOffDay, workTypeOf } from '../attendance/timsRules';
-import { todayString } from '../core/clock';
+import { japanTime } from '../core/clock';
 import type { Approver } from '../models/employee';
 import type { ApplyStatus, MonthSummary, PendingItem, TimsPerson, WorkApply } from '../models/attendance';
 import { demoApplies, demoLeave } from './demoAttendance';
@@ -37,8 +37,8 @@ export async function submitDemoApply(person: TimsPerson, draft: ApplyDraft, fir
   const s = second ?? first;
   demoApplies.unshift({
     applyNo,
-    applyDate: todayString(now),
-    applyTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+    applyDate: japanTime(now).date,
+    applyTime: japanTime(now).time.slice(0, 5),
     empNo: person.empNo,
     empName: person.name,
     kind: draft.kind,
@@ -95,7 +95,7 @@ export async function decideDemoApply(applyNo: number, _me: TimsPerson, state: '
   const a = demoApplies.find((x) => x.applyNo === applyNo);
   if (!a) return;
   const status: ApplyStatus = state === '承認' ? '承認済' : state;
-  Object.assign(a, { status, comment, approve1Date: a.approve1Date ?? todayString() });
+  Object.assign(a, { status, comment, approve1Date: a.approve1Date ?? japanTime().date });
 }
 
 /** デモの人は承認者ではないので、承認待ちは空 */

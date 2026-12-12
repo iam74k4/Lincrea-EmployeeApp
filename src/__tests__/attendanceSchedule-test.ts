@@ -1,4 +1,5 @@
 import { daysInMonth, isProbablyOff, keepRecentMonths, planReminders, unregisteredDays } from '../attendance/attendanceSchedule';
+import { japanInstant, japanTime } from '../core/clock';
 
 /** 1か月分の状態を作る（土日は休日。code(日) が返せばその状態、返さなければ registeredUntil の日までは登録済み、そのあとは未登録） */
 function month(year: number, m: number, registeredUntil: number, code: (day: number) => string | undefined = () => undefined): string {
@@ -10,8 +11,15 @@ function month(year: number, m: number, registeredUntil: number, code: (day: num
   return out;
 }
 
-const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
-const dates = (plan: { at: Date; days: number }[]) => plan.map((r) => `${r.at.getMonth() + 1}/${r.at.getDate()} ${r.at.getHours()}:00 ${r.days}日`);
+/** 日本の時刻のその時（端末の時間帯によらない） */
+const at = (y: number, m: number, d: number, h = 0, min = 0) => japanInstant(y, m, d, h, min);
+/** 日本の日 'YYYY-MM-DD' */
+const day = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const dates = (plan: { date: string; at: Date; days: number }[]) =>
+  plan.map((r) => {
+    expect(japanTime(r.at).date).toBe(r.date);
+    return `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8))} ${japanTime(r.at).time.slice(0, 5)} ${r.days}日`;
+  });
 
 // 2026年11月: 1日が日曜。23日（月）は勤労感謝の日
 const holiday23 = (day: number) => (day === 23 ? 'o' : undefined);
@@ -20,12 +28,12 @@ describe('unregisteredDays', () => {
   it('counts known unregistered workdays and expected ones until the day before', () => {
     // 木曜の朝。18日（水）まで登録済み。次の水曜（25日）の時点では 19・20・24 日が未登録のまま（23日は祝日）
     const months = { '2026-11': month(2026, 11, 18, holiday23) };
-    expect(unregisteredDays(at(2026, 11, 25, 12), at(2026, 11, 19, 9), months)).toBe(3);
+    expect(unregisteredDays(day(2026, 11, 25), day(2026, 11, 19), months)).toBe(3);
   });
 
   it('counts unknown future weekdays, but not unknown past days', () => {
     // 何も分からない: 過ぎた日は数えず、今日（水）から先の勤務日（18・19・20・24）だけ数える（23 は勤労感謝の日）
-    expect(unregisteredDays(at(2026, 11, 25, 12), at(2026, 11, 18, 13), {})).toBe(4);
+    expect(unregisteredDays(day(2026, 11, 25), day(2026, 11, 18), {})).toBe(4);
   });
 
   it('counts unregistered days of the month before', () => {
@@ -34,13 +42,13 @@ describe('unregisteredDays', () => {
       '2026-11': month(2026, 11, 26, holiday23),
       '2026-12': month(2026, 12, 0),
     };
-    expect(unregisteredDays(at(2026, 12, 2, 12), at(2026, 12, 1, 9), months)).toBe(3);
+    expect(unregisteredDays(day(2026, 12, 2), day(2026, 12, 1), months)).toBe(3);
   });
 
   it('does not count registered days ahead (leave taken in advance)', () => {
     // 19・20 日は前もって休暇を登録済み → 25日の時点で未登録なのは 24 日だけ
     const months = { '2026-11': month(2026, 11, 18, (d) => (d === 19 || d === 20 ? 'r' : holiday23(d))) };
-    expect(unregisteredDays(at(2026, 11, 25, 12), at(2026, 11, 18, 20), months)).toBe(1);
+    expect(unregisteredDays(day(2026, 11, 25), day(2026, 11, 18), months)).toBe(1);
   });
 });
 
@@ -117,5 +125,5 @@ describe('isProbablyOff: まだ勤務表を見ていない日を、勤務日と�
 test('年始の水曜: まだ見ていない 1 月の祝日と年末年始は、未登録に数えない', () => {
   // 2027/1/6（水）。12 月は全部登録済み。1 月はまだ見ていない（1/1〜1/3 は年始、1/4・1/5 は勤務日）
   const months = { '2026-12': 'r'.repeat(31) };
-  expect(unregisteredDays(new Date(2027, 0, 6, 12), new Date(2026, 11, 20, 9), months)).toBe(2);
+  expect(unregisteredDays('2027-01-06', '2026-12-20', months)).toBe(2);
 });

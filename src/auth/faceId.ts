@@ -165,7 +165,7 @@ export async function loginWithFaceId(knownPool: CognitoPool | null = null, expe
     // つながらなかった・返事がなかっただけ（ログインのまま、あとでもう一度）と、それ以外（サーバーが断った・ログイン画面が読めない
     // など。使えなくなった人を、つながらないことにしてログインのまま残さない）を分ける
     if (e instanceof NetworkError) {
-      return { ok: false, reason: 'offline', message: '通信できませんでした。電波のよい所でもう一度お試しください。' };
+      return { ok: false, reason: 'offline', message: '通信できませんでした。通信環境の良い場所で再度お試しください。' };
     }
     return { ok: false, reason: 'failed', message: 'ログインし直せませんでした。パスワードでログインしてください。' };
   }

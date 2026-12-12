@@ -1,0 +1,207 @@
+// 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間・見る日・入力の確かめ。
+// 「いま」は日本の時刻で比べる（CoCoToru の予約は日本の時刻。core/clock の japanTime）。today は core/clock の todayString（日本の暦の日）。
+import { isNationalHoliday } from '../attendance/attendanceSchedule';
+import { addDays, dateOf } from '../core/calendar';
+import { japanTime } from '../core/clock';
+import type { Reservation, ReservationDraft, Room, RoomRules } from '../models/rooms';
+
+/** 分 → 'HH:MM' */
+export function hm(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+/** 'HH:MM' → 分（空・読めないときは null） */
+export function minutesOf(text: string): number | null {
+  const m = text.trim().match(/^(\d{1,2}):(\d{2})$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** 「10:00〜11:00」 */
+export function rangeText(start: number, end: number): string {
+  return `${hm(start)}〜${hm(end)}`;
+}
+
+/** その日のいまの時刻（分。日本の時刻）。今日でなければ null */
+export function nowOn(date: string, today: string, now: Date): number | null {
+  return date === today ? japanTime(now).minutes : null;
+}
+
+/** 会議室を見て予約できる日か: 決まりの曜日（CoCoToru の設定）で、祝日でない。Web 版と同じく、ほかの日は空き状況も出さない */
+export function isRoomDay(date: string, rules: RoomRules): boolean {
+  const d = dateOf(date);
+  return rules.days.includes(d.getDay()) && !isNationalHoliday(d);
+}
+
+/** 予約できる会議室か（見るだけの会議室は、Web 版と同じく、空き時間・予約の入口・会議室の選択肢に出さない） */
+export function isBookable(room: Room): boolean {
+  return room.access !== 'view';
+}
+
+/** date から step の向き（1 は先、-1 は前）に数えて、最初の会議室の日（date がそうなら date）。見つからなければ date */
+export function roomDayFrom(date: string, rules: RoomRules, step: 1 | -1 = 1): string {
+  for (let i = 0, d = date; i < 31; i++, d = addDays(d, step)) {
+    if (isRoomDay(d, rules)) return d;
+  }
+  return date;
+}
+
+/** 画面を開いたときの日: 今日が会議室の日で、まだ予約できる時間（刻み 1 つ分）が残っていれば今日。でなければ次の会議室の日 */
+export function firstRoomDay(today: string, rules: RoomRules, now: Date): string {
+  if (isRoomDay(today, rules) && hasTimeLeft(rules, japanTime(now).minutes)) return today;
+  return roomDayFrom(addDays(today, 1), rules);
+}
+
+/** 今日、まだ予約できる時間（刻み 1 つ分）が残っているか */
+function hasTimeLeft(rules: RoomRules, now: number): boolean {
+  return earliestStart(rules, now) + rules.step <= rules.close;
+}
+
+/**
+ * その日に予約できるか（時間割で時間を選べるか）: 過ぎた日・予約できる期間より先の日は不可。
+ * 今日は、まだ予約できる時間（刻み 1 つ分）が残っているときだけ。now は今日のいまの時刻（分。ほかの日は null）
+ */
+export function canBookOn(date: string, today: string, now: number | null, rules: RoomRules): boolean {
+  if (date < today || date > addDays(today, rules.maxDays)) return false;
+  return date > today || hasTimeLeft(rules, now ?? 0);
+}
+
+const WEEKDAY_NAMES = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
+
+/** 予約できない日の言い方（「土曜日・日曜日・祝日」。月曜から並べる） */
+export function closedDaysText(rules: RoomRules): string {
+  const closed = [1, 2, 3, 4, 5, 6, 0].filter((d) => !rules.days.includes(d)).map((d) => WEEKDAY_NAMES[d]);
+  return [...closed, '祝日'].join('・');
+}
+
+type Span = { start: number; end: number };
+
+/** 2 つの時間が重なるか（10:00〜11:00 と 11:00〜12:00 は重ならない） */
+export function overlaps(a: Span, b: Span): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+/** 同じ会議室・同じ日の予約のうち、span と重なるもの（変える予約そのものは exceptId で外す） */
+export function conflictsOf(span: Span & { roomId: string; date: string }, reservations: readonly Reservation[], exceptId?: string): Reservation[] {
+  return reservations.filter((r) => r.id !== exceptId && r.roomId === span.roomId && r.date === span.date && overlaps(r, span));
+}
+
+/** 予約の入っていない時間（予約できる時間の中だけ。from より前は数えない: 今日の過ぎた時間） */
+export function freeSpans(reservations: readonly Reservation[], rules: RoomRules, from: number | null = null): Span[] {
+  const sorted = [...reservations].sort((a, b) => a.start - b.start);
+  const spans: Span[] = [];
+  // 今日は、いまの時刻を刻みに切り上げた所から
+  let at = earliestStart(rules, from);
+  for (const r of sorted) {
+    if (r.start > at) spans.push({ start: at, end: Math.min(r.start, rules.close) });
+    at = Math.max(at, r.end);
+  }
+  if (at < rules.close) spans.push({ start: at, end: rules.close });
+  return spans.filter((s) => s.end > s.start);
+}
+
+/** 予約できるいちばん早い時刻: 今日は、いまの時刻を刻みに切り上げた所（ほかの日は、予約できる時間の始まり） */
+export function earliestStart(rules: RoomRules, now: number | null): number {
+  return now === null ? rules.open : Math.max(rules.open, Math.ceil(now / rules.step) * rules.step);
+}
+
+/**
+ * 時間割で空いている所を長押ししたときに選ぶ時間: 押した時刻を刻みに切り下げた所から 1 時間（次の予約・予約できる時間の終わりまで）。
+ * 予約の上・過ぎた時間・空きが刻みより短い所は null。reservations は、その会議室のその日の予約
+ */
+export function spanAt(minute: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null): Span | null {
+  if (now !== null && minute < now) return null;
+  const start = Math.max(Math.floor(minute / rules.step) * rules.step, earliestStart(rules, now));
+  const free = freeSpans(reservations, rules, now).find((s) => s.start <= start && start < s.end);
+  if (!free) return null;
+  const end = Math.min(start + 60, free.end);
+  return end - start >= rules.step ? { start, end } : null;
+}
+
+/**
+ * 選んだ時間を、いまの時刻より後に寄せる（画面を開いたまま時刻が進み、始まりが過ぎたとき）。
+ * 刻み 1 つ分も残らなければ null（選んだ時間を消す）。now は今日のいまの時刻（分。ほかの日は null で、そのまま返す）
+ */
+export function keepAhead(span: Span, rules: RoomRules, now: number | null): Span | null {
+  const start = Math.max(span.start, earliestStart(rules, now));
+  return span.end - start >= rules.step ? { start, end: span.end } : null;
+}
+
+/**
+ * 選んだ時間を、指で動かした分（delta）だけずらす（刻みにそろえる）。
+ *   - start・end: その端だけを動かす。重なっていなければ、隣の予約の所で止める。短くても刻み 1 つ
+ *   - move: 長さを保って全体を動かす。予約と重なってもよい（重なりは赤く出し、予約させない）
+ * どれも、過ぎた時間と予約できる時間の外には出さない。reservations は、その会議室のその日の予約
+ */
+export function shiftSpan(span: Span, edge: 'start' | 'end' | 'move', delta: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null): Span {
+  const snap = (t: number) => Math.round(t / rules.step) * rules.step;
+  const earliest = earliestStart(rules, now);
+  const free = !reservations.some((r) => overlaps(r, span));
+  if (edge === 'move') {
+    const length = span.end - span.start;
+    const start = Math.min(Math.max(snap(span.start + delta), earliest), Math.max(earliest, rules.close - length));
+    return { start, end: Math.min(start + length, rules.close) };
+  }
+  if (edge === 'start') {
+    const floor = free ? Math.max(earliest, ...reservations.filter((r) => r.end <= span.start).map((r) => r.end)) : earliest;
+    const start = Math.max(Math.min(snap(span.start + delta), span.end - rules.step), floor);
+    // 時刻が進み、刻み 1 つ分も残らない（長さ 0・逆向きにしない）
+    return span.end - start >= rules.step ? { start, end: span.end } : span;
+  }
+  const ceiling = free ? Math.min(rules.close, ...reservations.filter((r) => r.start >= span.end).map((r) => r.start)) : rules.close;
+  return { start: span.start, end: Math.min(Math.max(snap(span.end + delta), span.start + rules.step), ceiling) };
+}
+
+/** いま使っている予約（今日でなければ null） */
+export function inUse(reservations: readonly Reservation[], now: number | null): Reservation | null {
+  if (now === null) return null;
+  return reservations.find((r) => r.start <= now && now < r.end) ?? null;
+}
+
+/** 予約の並び（日付・始まりの時刻の順） */
+export function byTime(a: Reservation, b: Reservation): number {
+  return a.date === b.date ? a.start - b.start : a.date < b.date ? -1 : 1;
+}
+
+/** 終わった予約か（今日の終わった時刻のものも。日本の時刻で） */
+export function isPast(r: Reservation, today: string, now: Date): boolean {
+  if (r.date !== today) return r.date < today;
+  return r.end <= japanTime(now).minutes;
+}
+
+/**
+ * 入力の確かめ。予約できないときは、その理由の文（できるときは null）。
+ * 重なりは、ここでは見ない（予約を読んで conflictsOf で確かめる）。
+ * room は選んだ会議室（見るだけなら予約できない）、editing は変える予約（変更のとき）
+ */
+export function draftProblem(
+  draft: ReservationDraft,
+  rules: RoomRules,
+  today: string,
+  now: Date,
+  { room, editing }: { room?: Room | null; editing?: Reservation | null } = {},
+): string | null {
+  if (!draft.roomId) return '会議室を選択してください。';
+  if (room && !isBookable(room)) return '選択した会議室は閲覧のみのため、予約できません。';
+  if (!draft.date) return '日付を選択してください。';
+  // 日付を変えない変更は、曜日を見ない（CoCoToru の API などで入った土日の予約も、件名などを直せる）
+  const sameDay = !!editing && editing.date === draft.date;
+  if (!sameDay && !isRoomDay(draft.date, rules)) return `${closedDaysText(rules)}は予約できません。`;
+  if (draft.start === null || draft.end === null) return '時間を選択してください。';
+  if (!draft.title.trim()) return '件名を入力してください。';
+  if (!draft.kindId) return '種別を選択してください。';
+  if (draft.end <= draft.start) return '終了時刻は開始時刻より後にしてください。';
+  // 日時を変えない変更は、刻みと予約可能な時間を見ない（CoCoToru の Web 版などで入った 15 分刻みでない予約・日をまたぐ予約も、件名などを直せる）
+  const sameTime = sameDay && editing!.start === draft.start && editing!.end === draft.end;
+  if (!sameTime) {
+    if (draft.start % rules.step !== 0 || draft.end % rules.step !== 0) return `時刻は ${rules.step} 分単位で選択してください。`;
+    if (draft.start < rules.open || draft.end > rules.close) return `予約可能な時間は ${rangeText(rules.open, rules.close)} です。`;
+  }
+  const nowMin = japanTime(now).minutes;
+  // 使用中の予約の変更は、開始時刻を変えなければ、開始が過ぎていてもよい（延長・早めの終了・件名の修正。Web 版と同じ）。終了は現在より後
+  const started = sameDay && draft.date === today && editing!.start === draft.start && draft.start < nowMin;
+  if (started) {
+    if (draft.end <= nowMin) return '終了時刻は現在時刻より後にしてください。';
+  } else if (draft.date < today || (draft.date === today && draft.start < nowMin)) return '過去の日時は予約できません。';
+  if (draft.date > addDays(today, rules.maxDays)) return `予約可能な期間は ${rules.maxDays} 日先までです。`;
+  return null;
+}
