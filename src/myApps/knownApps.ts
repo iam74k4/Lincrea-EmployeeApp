@@ -18,7 +18,7 @@ export type KnownApp = {
 };
 
 /** RN で作り替えたアプリの最初の画面 */
-export type NativeRoute = '/tims' | '/health' | '/qualifications' | '/payslip' | '/tax-notice' | '/walk';
+export type NativeRoute = '/tims' | '/rooms' | '/health' | '/qualifications' | '/payslip' | '/tax-notice' | '/walk';
 
 export const KNOWN_APPS: Record<string, KnownApp> = {
   L_Tims: {
@@ -28,39 +28,47 @@ export const KNOWN_APPS: Record<string, KnownApp> = {
     order: 1,
     route: '/tims',
   },
+  // EZCraft のアプリではない（CoCoToru の会議室予約）。一覧には src/myApps/extraApps.ts が足す
+  CoCoToru: {
+    name: '会議室予約',
+    subtitle: '会議室の空き状況と予約',
+    icon: 'door',
+    order: 2,
+    route: '/rooms',
+  },
   L_Payslip: {
     name: '給与・賞与明細',
     subtitle: '毎月の明細を見る',
     icon: 'yen',
-    order: 2,
+    order: 3,
     route: '/payslip',
   },
   L_Payslip_Juminzei: {
     name: '住民税の通知書',
     subtitle: '特別徴収税額の通知書を取得',
     icon: 'bank',
-    order: 4,
+    order: 5,
     route: '/tax-notice',
   },
   L_HealthCare: {
     name: '健康診断',
     subtitle: '予約と結果',
     icon: 'heart',
-    order: 3,
+    order: 4,
     route: '/health',
   },
   L_ITEE: {
     name: '資格取得者の検索',
     subtitle: '情報処理技術者試験',
     icon: 'graduation',
-    order: 5,
+    order: 6,
     route: '/qualifications',
   },
   YIF_walk_the_talk: {
     name: 'Walk the Talk',
     subtitle: '歩数とポイント',
     icon: 'walk',
-    order: 6,
+    order: 7,
     route: '/walk',
   },
 };

@@ -1,6 +1,7 @@
 // 勤怠・申請・承認で DB に書く物（どの表に・どの順で・どの行・どの条件で）とメールを写し取り、変わっていないかを見る。
 // 読む関数は見本を返すように差し替え、書き込みの口（inTransaction の Writer）は呼ばれた中身を覚えるだけにする。
 // 書く列の組み立てを動かしたときに、送る物が 1 つも変わっていないことをこの写しで確かめる。
+import { japanInstant } from '../core/clock';
 import { getData } from '../server/ezcraft/session/client';
 import { inTransaction, type Writer } from '../server/ezcraft/session/write';
 import * as common from '../server/ezcraft/tims/common';
@@ -64,7 +65,7 @@ const m = <T extends (...args: never[]) => unknown>(f: T) => f as unknown as jes
 
 // ---------------------------------------------------------------- 見本
 
-const NOW = new Date(2026, 11, 9, 10, 30, 15);
+const NOW = japanInstant(2026, 12, 9, 10, 30, 15); // 日本の時刻（書く日時は、端末の時間帯によらず日本の時刻）
 const SESSION = { username: 'bs000001', demo: false } as const;
 
 function person(empNo: string, name: string, empClass = '一般', extra: Partial<TimsPerson> = {}): TimsPerson {

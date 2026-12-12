@@ -4,7 +4,7 @@
 //   7 app/          ルート（画面を出すだけ）
 //   6 screens/      画面
 //   5 components/   画面の部品
-//   4 myApps/ shortcuts/ attendance/ session/ demo/ employee/ health/ payslip/ walk/ qualifications/ apply/ approval/
+//   4 myApps/ shortcuts/ attendance/ session/ demo/ employee/ health/ payslip/ walk/ qualifications/ apply/ approval/ rooms/
 //                                                機能（相手の API に依存しない）
 //   3 auth/                                      ログインの流れ
 //   2 server/                                    サーバーとのやり取り（http.ts は共通。相手ごとに server/<相手>/。表と列の名前・SQL はここだけ）
@@ -32,6 +32,7 @@ const LAYERS: Record<string, number> = {
   qualifications: 4,
   apply: 4,
   approval: 4,
+  rooms: 4,
   auth: 3,
   server: 2,
   models: 1,

@@ -25,14 +25,14 @@ import type { Sql } from './sql';
 /** サーバーが「できない」と返した（SQL の誤り・権限がない など）。detail はサーバーの文（画面にもログにも出さない） */
 export class ServerError extends Error {
   constructor(readonly detail = '') {
-    super('サーバーで処理できませんでした。少し待ってから、もう一度お試しください。');
+    super('サーバーで処理できませんでした。しばらくしてから再度お試しください。');
   }
 }
 
 /** 返事が思った形でなかった（サーバーの作りが変わった など） */
 export class ShapeError extends Error {
   constructor() {
-    super('サーバーの返事を読めませんでした。アプリを新しくしてから、もう一度お試しください。');
+    super('サーバーの応答を処理できませんでした。アプリを最新版に更新してから、再度お試しください。');
   }
 }
 

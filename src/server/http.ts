@@ -14,7 +14,7 @@ export class SessionExpiredError extends Error {
 
 /** サーバーにつながらなかった（電波がない・機内モード・サーバーが止まっている）。message をそのまま画面に出してよい */
 export class NetworkError extends Error {
-  constructor(message = 'サーバーにつながりませんでした。電波のよい所で、もう一度お試しください。') {
+  constructor(message = 'サーバーに接続できませんでした。通信環境の良い場所で再度お試しください。') {
     super(message);
   }
 }
@@ -22,7 +22,7 @@ export class NetworkError extends Error {
 /** サーバーの返事が、待てる長さのうちに来なかった */
 export class TimeoutError extends NetworkError {
   constructor() {
-    super('サーバーの返事がありません。少し待ってから、もう一度お試しください。');
+    super('サーバーから応答がありません。しばらくしてから再度お試しください。');
   }
 }
 
@@ -95,7 +95,7 @@ export function describeError(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e);
   if (/network|internet|offline|timed? ?out|failed to fetch|connection|abort/i.test(message)) return new NetworkError().message;
   // 日本語の文は、このアプリが作ったもの（そのまま出す）。それ以外の英語の文は、中身を出さずに言い換える
-  if (!/[぀-ヿ一-鿿]/.test(message)) return 'うまく読み込めませんでした。少し待ってから、もう一度お試しください。';
+  if (!/[぀-ヿ一-鿿]/.test(message)) return '読み込みに失敗しました。しばらくしてから再度お試しください。';
   return message;
 }
 

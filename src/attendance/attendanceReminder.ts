@@ -139,8 +139,8 @@ export function useAttendanceReminders(openTimesheet: () => void): void {
 }
 
 function idOf(reminder: Reminder): string {
-  const at = reminder.at;
-  return `${ID_PREFIX}${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`;
+  const [y, m, d] = reminder.date.split('-').map(Number);
+  return `${ID_PREFIX}${y}-${m}-${d}`;
 }
 
 function contentOf(reminder: Reminder): Notifications.NotificationContentInput {

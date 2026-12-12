@@ -1,4 +1,5 @@
 // 選ぶ部品の、文字の直し方（src/components/ui/pickers.tsx）
+import { japanInstant } from '../core/clock';
 import { dateLabel, nowMinutes } from '../components/ui/pickers';
 
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
@@ -8,9 +9,9 @@ jest.mock('../components/ReloginSheet', () => ({ ReloginHost: () => null }));
 
 describe('nowMinutes（終わりの時刻を空から開いたときの始めの値）', () => {
   it('いまの時刻を 5 分に丸める。23:55 で止める', () => {
-    expect(nowMinutes(new Date(2026, 11, 9, 18, 7))).toBe(18 * 60 + 5);
-    expect(nowMinutes(new Date(2026, 11, 9, 18, 58))).toBe(19 * 60);
-    expect(nowMinutes(new Date(2026, 11, 9, 23, 59))).toBe(23 * 60 + 55);
+    expect(nowMinutes(japanInstant(2026, 12, 9, 18, 7))).toBe(18 * 60 + 5);
+    expect(nowMinutes(japanInstant(2026, 12, 9, 18, 58))).toBe(19 * 60);
+    expect(nowMinutes(japanInstant(2026, 12, 9, 23, 59))).toBe(23 * 60 + 55);
   });
 });
 

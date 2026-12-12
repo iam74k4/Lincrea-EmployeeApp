@@ -125,7 +125,7 @@ function PdfButton({ entry, listYear }: { entry: PayslipEntry; listYear: number 
       return;
     }
     finished.current = false;
-    timer.current = setTimeout(() => fail('時間内に PDF が届きませんでした。電波のよい所でもう一度お試しください。'), next.timeoutMs);
+    timer.current = setTimeout(() => fail('PDF を時間内に受信できませんでした。通信環境の良い場所で再度お試しください。'), next.timeoutMs);
     setRequest(next);
   };
 
@@ -155,7 +155,7 @@ function PdfButton({ entry, listYear }: { entry: PayslipEntry; listYear: number 
           uri={request.uri}
           script={request.script}
           onMessage={received}
-          onFailed={() => fail('明細のページを開けませんでした。電波のよい所でもう一度お試しください。')}
+          onFailed={() => fail('明細のページを開けませんでした。通信環境の良い場所で再度お試しください。')}
         />
       ) : null}
     </>

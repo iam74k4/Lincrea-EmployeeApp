@@ -29,7 +29,7 @@ export function TaxNoticeScreen() {
       const file = await saveIncoming(f.base64, name);
       await openFile(file, name.replace(/\.[a-z0-9]+$/i, ''), mimeFor(name, f.mimeType));
     } catch {
-      Alert.alert('開けませんでした', 'もう一度お試しください。');
+      Alert.alert('開けませんでした', '再度お試しください。');
     } finally {
       setOpening(null);
     }

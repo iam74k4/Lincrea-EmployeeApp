@@ -35,6 +35,7 @@ export function healthAvailable(): boolean {
 
 /**
  * その日（"yyyy-MM-dd"、端末の暦の 0:00〜24:00）の歩数の合計。読めなければ null。
+ * アプリの日付は日本の暦だが、歩数の 1 日の区切りは端末の暦のまま（ヘルスケア・ヘルスコネクトに出る、その日の歩数と合わせる）。
  * 初めてのときは、端末が「歩数を読んでよいか」を聞く。断られていると 0 を返す（iOS は断られたことを教えない。Android も合わせて 0）
  */
 export async function stepsOn(day: string): Promise<number | null> {

@@ -1,7 +1,8 @@
 // Walk the Talk の決まり（週・期限・係数・いまいる所）。日付はページのコードに直に書いてあるもの（private/specs/itee-walk.md 2.3）。
-// 期限と週の判定は、ページと同じく端末の時計で決める。
+// 期限と週の判定は、端末の時間帯によらず日本の時刻で決める（今日は core/clock の todayString）。
 import type { WalkArrival, WalkBonus, WalkStep } from '../models/walk';
 import { addDays } from '../core/calendar';
+import { japanInstant } from '../core/clock';
 
 export type WalkWeek = {
   week: 1 | 2 | 3 | 4;
@@ -60,10 +61,10 @@ export function canEnterSteps(week: WalkWeek, today: string): boolean {
   return today <= week.entryUntil;
 }
 
-/** その週の目標を、まだ変えられるか（期限の日の 23:59:59 まで。端末の時計） */
+/** その週の目標を、まだ変えられるか（期限の日の 23:59:59 まで。日本の時刻） */
 export function canChangeGoal(week: WalkWeek, now: Date): boolean {
   const [y, m, d] = week.goalUntil.split('-').map(Number);
-  return now.getTime() <= new Date(y, m - 1, d, 23, 59, 59).getTime();
+  return now.getTime() <= japanInstant(y, m, d, 23, 59, 59).getTime();
 }
 
 /** その週の 7 日（'YYYY-MM-DD'、月〜日） */
@@ -116,11 +117,11 @@ export function stepsOfText(text: string, max: number = STEPS_MAX): number {
   return Math.min(Number(digits), max);
 }
 
-/** ランキングの締め切り（12/15 0:00〜12/25 17:30 は、管理者でなければ押せない。ページはサーバーの時刻、アプリは端末の時計） */
+/** ランキングの締め切り（12/15 0:00〜12/25 17:30 は、管理者でなければ押せない。ページはサーバーの時刻、アプリは日本の時刻） */
 export function rankingClosed(now: Date, admin: boolean): boolean {
   if (admin) return false;
   const t = now.getTime();
-  return t >= new Date(2026, 11, 15, 0, 0, 0).getTime() && t <= new Date(2026, 11, 25, 17, 30, 0).getTime();
+  return t >= japanInstant(2026, 12, 15).getTime() && t <= japanInstant(2026, 12, 25, 17, 30).getTime();
 }
 
 /** 'YYYY-MM-DD' → 'YYYY/M/D（曜）時点' */

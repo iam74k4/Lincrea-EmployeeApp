@@ -19,10 +19,19 @@ import { loginWithFaceId, type Biometry } from '../auth/faceId';
 import { forgetPayslipPassword } from '../auth/payslipPassword';
 import { clearSavedSession, restoreSession, saveSession } from '../auth/savedSession';
 import { lockPayslips } from '../payslip/payslipSource';
+import { forgetRooms, roomsBeforeLogin } from '../rooms/roomsSource';
 import { discardOld } from '../platform/files';
 import { reloginBiometry, reloginWithBiometrics, type Reauth } from './relogin';
 
 export type { Reauth } from './relogin';
+
+/**
+ * ログイン画面で、サーバーにログインする前に呼ぶ（審査用のデモも）。前にこの端末を使った別の人の
+ * 会議室予約（CoCoToru・Microsoft）のサインインが残っていれば、端末のクッキーごと消す（新しい人のログインより前に）
+ */
+export function prepareLogin(username: string): Promise<void> {
+  return roomsBeforeLogin(username).catch(() => undefined);
+}
 
 /**
  * 入り直しのシート（src/components/ReloginSheet.tsx）に出すもの。
@@ -40,7 +49,7 @@ type SessionContextValue = {
    * ログイン画面に戻る。byUser は、使う人がログアウトのボタンを押したとき（覚えさせた明細のパスワードも消す）。
    * ログインが切れて戻るときは消さない（Face ID で入り直せなかっただけで、明細のパスワードまで覚え直させない）
    */
-  signOut: (options?: { byUser?: boolean }) => void;
+  signOut: (options?: { byUser?: boolean; leaveRooms?: boolean }) => void;
   /**
    * ログインが切れたときに、いまの人で入り直す。まず Face ID で。入り直せなければ、シートを出して、決まるまで待つ。
    * いくつもの画面が同時に気づいても、Face ID もシートも1回だけ出す
@@ -126,7 +135,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signOut = useCallback((options?: { byUser?: boolean }) => {
+  /** byUser: 使う人がログアウトした。leaveRooms: 会議室予約（CoCoToru）からも出る（byUser なら、いつも出る） */
+  const signOut = useCallback((options?: { byUser?: boolean; leaveRooms?: boolean }) => {
     forgetCognitoTokens(); // メモリに置いていたトークンも消す
     forgetServerLogin(); // なりすまし防止の合言葉も
     lockPayslips(); // 閲覧パスワードで開いた明細も、閉じる
@@ -137,6 +147,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // ログインが切れて戻るときは消さない。ログインの Face ID の鍵は、どちらでも残す（次から Face ID でログインできるように。docs/device-testing.md）
     // 審査用のデモからのログアウトでは消さない（デモは明細のパスワードを覚えない。消すと、この端末で前にログインしていた人のものが消える）
     if (options?.byUser && !isDemoSession(sessionRef.current)) forgetPayslipPassword();
+    // 会議室予約（CoCoToru）も同じ: 使う人がログアウトしたときだけ、CoCoToru からもログアウトする（SSO の印も消す）。
+    // 済んだら、端末のクッキーもすべて消す（EZCraft のログインのクッキーも。次にログインする人は、prepareLogin で済むのを待つ）
+    forgetRooms({ byUser: !!(options?.byUser || options?.leaveRooms) && !isDemoSession(sessionRef.current) });
     rememberDemo(false); // 審査用のデモの印も消す
     setSession(null);
     clearSavedSession();
@@ -179,8 +192,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!done) return; // もう答えた（ログアウトしたなど）
       reloginDone.current = null;
       setRelogin(null);
-      // シートのログアウトは、ログインが切れて戻るのと同じ扱い（覚えさせた明細のパスワードは消さない）
-      if (outcome === 'signOut') signOut();
+      // シートのログアウトは、ログインが切れて戻るのと同じ扱い（覚えさせた明細のパスワードは消さない）。
+      // ただし会議室予約（CoCoToru）からは出る（次にこの端末を使う人に、CoCoToru のサインインを残さない）
+      if (outcome === 'signOut') signOut({ leaveRooms: true });
       done(outcome === 'ok' ? 'ok' : outcome === 'cancel' ? 'cancelled' : 'signedOut');
     },
     [signOut],

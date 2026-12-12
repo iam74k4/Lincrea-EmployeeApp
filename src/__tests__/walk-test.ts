@@ -1,5 +1,6 @@
 // Walk the Talk（src/walk/walkRules.ts の決まりと、src/server/ezcraft/walk.ts の SQL・書く値）。
 // 書く値はページと同じか（歩数は 7 日まとめて upsert、目標は週ごとに update か insert）を確かめる。本番には書かない（真似で確かめる）。
+import { japanInstant } from '../core/clock';
 import { getData } from '../server/ezcraft/session/client';
 import { inTransaction, type Writer } from '../server/ezcraft/session/write';
 import { bsNoOf, fetchPersonRanking, fetchWalkHome, saveWalkGoals, saveWalkWeek } from '../server/ezcraft/walk';
@@ -52,10 +53,10 @@ describe('週と期限（ページのコードに書いてある日付）', () =
     expect(canEnterSteps(W(4), '2026-12-15')).toBe(true);
   });
 
-  it('目標は期限の日の 23:59:59 まで変えられる（端末の時計）', () => {
-    expect(canChangeGoal(W(1), new Date(2026, 10, 17, 23, 59, 59))).toBe(true);
-    expect(canChangeGoal(W(1), new Date(2026, 10, 18, 0, 0, 0))).toBe(false);
-    expect(canChangeGoal(W(4), new Date(2026, 11, 7, 12, 0, 0))).toBe(true);
+  it('目標は期限の日の 23:59:59 まで変えられる（日本の時刻）', () => {
+    expect(canChangeGoal(W(1), japanInstant(2026, 11, 17, 23, 59, 59))).toBe(true);
+    expect(canChangeGoal(W(1), japanInstant(2026, 11, 18, 0, 0, 0))).toBe(false);
+    expect(canChangeGoal(W(4), japanInstant(2026, 12, 7, 12, 0, 0))).toBe(true);
   });
 
   it('週の 7 日（月〜日）。月をまたぐ週も続く', () => {
@@ -63,11 +64,11 @@ describe('週と期限（ページのコードに書いてある日付）', () =
   });
 
   it('ランキングは 12/15 0:00〜12/25 17:30 は社員だけ押せない', () => {
-    expect(rankingClosed(new Date(2026, 11, 14, 23, 59), false)).toBe(false);
-    expect(rankingClosed(new Date(2026, 11, 15, 0, 0), false)).toBe(true);
-    expect(rankingClosed(new Date(2026, 11, 25, 17, 30), false)).toBe(true);
-    expect(rankingClosed(new Date(2026, 11, 25, 17, 31), false)).toBe(false);
-    expect(rankingClosed(new Date(2026, 11, 20), true)).toBe(false);
+    expect(rankingClosed(japanInstant(2026, 12, 14, 23, 59), false)).toBe(false);
+    expect(rankingClosed(japanInstant(2026, 12, 15, 0, 0), false)).toBe(true);
+    expect(rankingClosed(japanInstant(2026, 12, 25, 17, 30), false)).toBe(true);
+    expect(rankingClosed(japanInstant(2026, 12, 25, 17, 31), false)).toBe(false);
+    expect(rankingClosed(japanInstant(2026, 12, 20), true)).toBe(false);
   });
 });
 

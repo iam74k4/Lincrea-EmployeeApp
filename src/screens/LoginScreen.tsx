@@ -27,6 +27,7 @@ import { GlassButton } from '../components/GlassButton';
 import { useKeyboardShown } from '../components/ui/useKeyboard';
 import { Icon } from '../platform/icons';
 import { ID_KEYBOARD, PASSWORD_KEYBOARD } from '../platform/keyboard';
+import { prepareLogin } from '../session/SessionContext';
 import { sizes, useColors, type Colors } from '../core/theme';
 
 type Props = {
@@ -97,12 +98,14 @@ export function LoginScreen({ onLoggedIn, onForgotPassword, onLoginHelp }: Props
     if (isDemoCredentials(name, password)) {
       setPassword('');
       setError(null);
+      await prepareLogin(DEMO_SESSION.username);
       onLoggedIn(DEMO_SESSION);
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
+      await prepareLogin(name); // 前に別の人が使っていたら、その人のサインインを消してから
       const { session, refreshToken } = await login(name, password, rememberUsername);
       await saveRememberedUsername(rememberUsername ? name : null);
       setPassword(''); // パスワードは画面に残さない
@@ -128,7 +131,7 @@ export function LoginScreen({ onLoggedIn, onForgotPassword, onLoginHelp }: Props
         setError(
           __DEV__
             ? `通信でつまずきました: ${detail}`
-            : '通信できませんでした。電波のよい所でもう一度お試しください。',
+            : '通信できませんでした。通信環境の良い場所で再度お試しください。',
         );
       }
     } finally {
@@ -143,6 +146,7 @@ export function LoginScreen({ onLoggedIn, onForgotPassword, onLoginHelp }: Props
     setSubmitting(true);
     setError(null);
     try {
+      if (bioUser) await prepareLogin(bioUser);
       const result = await loginWithFaceId();
       if (result.ok) {
         onLoggedIn(result.session);

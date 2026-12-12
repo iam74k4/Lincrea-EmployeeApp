@@ -1,5 +1,7 @@
 // 勤怠登録の通知（src/attendance/attendanceReminder.ts）の、いつ・何日ぶんで知らせるかの計算。
-// 端末の部品を使わない計算だけを置く（テストできるように）。
+// 端末の部品を使わない計算だけを置く（テストできるように）。日と時刻は、端末の時間帯によらず日本の時刻で決める。
+import { addDays, dateOf, shiftMonth } from '../core/calendar';
+import { japanInstantOn, todayString } from '../core/clock';
 
 /**
  * 月（'2026-11'）ごとの、日ごとの状態。1日1文字で、1日から順に並べる（勤務表の画面が知らせる。src/screens/tims/AttendanceScreen.tsx）
@@ -11,22 +13,14 @@ export type AttendanceDays = Record<string, string>;
 const REMINDER_MIN_DAYS = 3;
 /** 先の何週ぶんまで予約するか（アプリを開かなくても、この回数は届く） */
 const REMINDER_WEEKS = 4;
-/** 知らせる曜日（0: 日曜 … 3: 水曜）と時刻 */
+/** 知らせる曜日（0: 日曜 … 3: 水曜）と時刻（日本の時刻） */
 const REMINDER_WEEKDAY = 3;
 const REMINDER_HOUR = 12;
 
-/** 予約する通知: 知らせる時刻と、そのときの未登録の勤務日の数 */
-export type Reminder = { at: Date; days: number };
-
-function monthKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-}
+/** 予約する通知: 知らせる日（日本の暦の 'YYYY-MM-DD'）と時、そのときの未登録の勤務日の数 */
+export type Reminder = { date: string; at: Date; days: number };
 
 export { daysInMonth } from '../core/calendar';
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
 
 // ---- 日本の祝日（まだ勤務表を見ていない日を見込むときに使う。勤務表を見た日は、勤務表の「休日」に従う） ----
 
@@ -110,37 +104,36 @@ export function isProbablyOff(date: Date): boolean {
 }
 
 /**
- * at の時点で、過ぎたのに未登録の勤務日がいくつあるか（now の時点で分かっていることから見込む）。
+ * at の日（'YYYY-MM-DD'）の時点で、過ぎたのに未登録の勤務日がいくつあるか（今日 today の時点で分かっていることから見込む）。
  * 数えるのは、at の前の月の1日から、at の前の日まで（at の日は、まだ登録していなくてふつうなので数えない）。
  *   - 状態が分かっている日: 未登録の勤務日（u）だけ数える
  *   - 分からない日のうち、今日から先の勤務日（土日・祝日・年末年始を除く）: 数える（次の月などで、まだ勤務表を見ていない。このままなら未登録になる）
  *   - 分からない日のうち、過ぎた日: 数えない
  */
-export function unregisteredDays(at: Date, now: Date, months: AttendanceDays): number {
-  const today = startOfDay(now);
-  const end = startOfDay(at);
+export function unregisteredDays(at: string, today: string, months: AttendanceDays): number {
   let count = 0;
-  for (let day = new Date(at.getFullYear(), at.getMonth() - 1, 1); day < end; day.setDate(day.getDate() + 1)) {
-    const code = months[monthKey(day)]?.[day.getDate() - 1];
+  for (let day = `${shiftMonth(at.slice(0, 7), -1)}-01`; day < at; day = addDays(day, 1)) {
+    const code = months[day.slice(0, 7)]?.[Number(day.slice(8)) - 1];
     if (code && code !== '-') {
       if (code === 'u') count += 1;
-    } else if (day >= today && !isProbablyOff(day)) {
+    } else if (day >= today && !isProbablyOff(dateOf(day))) {
       count += 1;
     }
   }
   return count;
 }
 
-/** これからの水曜 12:00（先の REMINDER_WEEKS 回）のうち、未登録の勤務日が REMINDER_MIN_DAYS 日以上になるもの。近い順 */
+/** これからの水曜 12:00（日本の時刻。先の REMINDER_WEEKS 回）のうち、未登録の勤務日が REMINDER_MIN_DAYS 日以上になるもの。近い順 */
 export function planReminders(now: Date, months: AttendanceDays): Reminder[] {
-  const ahead = (REMINDER_WEEKDAY - now.getDay() + 7) % 7;
-  let first = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead, REMINDER_HOUR);
-  if (first <= now) first = new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7, REMINDER_HOUR);
+  const today = todayString(now);
+  const noon = (day: string) => japanInstantOn(day, REMINDER_HOUR * 60);
+  let first = addDays(today, (REMINDER_WEEKDAY - dateOf(today).getDay() + 7) % 7);
+  if (noon(first) <= now) first = addDays(first, 7);
   const plan: Reminder[] = [];
   for (let week = 0; week < REMINDER_WEEKS; week++) {
-    const at = new Date(first.getFullYear(), first.getMonth(), first.getDate() + week * 7, REMINDER_HOUR);
-    const days = unregisteredDays(at, now, months);
-    if (days >= REMINDER_MIN_DAYS) plan.push({ at, days });
+    const date = addDays(first, week * 7);
+    const days = unregisteredDays(date, today, months);
+    if (days >= REMINDER_MIN_DAYS) plan.push({ date, at: noon(date), days });
   }
   return plan;
 }

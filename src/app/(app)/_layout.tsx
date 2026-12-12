@@ -5,6 +5,7 @@ import { router, Stack, usePathname } from 'expo-router';
 
 import { useAttendanceReminders } from '../../attendance/attendanceReminder';
 import { ReloginHost } from '../../components/ReloginSheet';
+import { RoomsSignInHost } from '../../screens/rooms/RoomsSignInSheet';
 
 export default function AppLayout() {
   // 勤怠登録の通知（src/attendance/attendanceReminder.ts）: アプリを開くたびに予約し直し、通知を押して開いたら勤務表を開く
@@ -22,7 +23,8 @@ export default function AppLayout() {
     else router.push('/tims');
   }, []);
   useAttendanceReminders(openTimesheet);
-  // ログインが切れたときに、画面の上で入り直すシート（src/components/ReloginSheet.tsx）
+  // ログインが切れたときに、画面の上で入り直すシート（src/components/ReloginSheet.tsx）と、
+  // 会議室予約で CoCoToru のサインインが要るときのシート（src/screens/rooms/RoomsSignInSheet.tsx）
   return (
     <>
       <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
@@ -30,6 +32,7 @@ export default function AppLayout() {
         <Stack.Screen name="index" options={{ title: 'マイアプリ', headerLargeTitle: true, headerBackVisible: false, gestureEnabled: false }} />
       </Stack>
       <ReloginHost />
+      <RoomsSignInHost />
     </>
   );
 }

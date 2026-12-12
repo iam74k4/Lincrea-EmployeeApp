@@ -1,5 +1,6 @@
 // 勤怠登録の通知（src/attendance/attendanceReminder.ts）。ログアウトしたら、前の人の通知の予約を必ず消す。
 // 予約を出す前に、通知のチャンネルを作る（Android 13 以上は、チャンネルがないと許可を尋ねられない。iPhone では何もしない）。
+import { japanInstant } from '../core/clock';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
@@ -58,7 +59,7 @@ test('ログアウト: 覚えていた勤務表の状態を消せなくても、
 
 test('予約を出す前に、通知のチャンネルを作ってから、許可を確かめる（Android 13 以上で、許可を尋ねられるように）', async () => {
   // 2026-11-02（月）の朝。11 月の勤務日がすべて未登録なら、この先の水曜の通知を予約する
-  jest.useFakeTimers({ now: new Date(2026, 10, 2, 9, 0) });
+  jest.useFakeTimers({ now: japanInstant(2026, 11, 2, 9, 0) });
   try {
     notifications.getAllScheduledNotificationsAsync.mockResolvedValue([]);
     notifications.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as Notifications.NotificationPermissionsStatus);
