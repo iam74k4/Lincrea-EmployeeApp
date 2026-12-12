@@ -14,6 +14,9 @@
 // 自分のセッションとして使ってしまい、ユーザー名を送ると「ログインリクエストの情報がありません」で断られる（2026-12-12 にシミュレーターで確かめた）。
 // サインインの WebView は sharedCookiesEnabled で同じクッキーを使う。iOS でも、WebView が受け取ったクッキーは
 // react-native-webview がアプリの通信へ写す（WKHTTPCookieStore の変化を見て HTTPCookieStorage.shared に入れる）。
+// ただし、変化を見て写すのは遅れて非同期に行われ、シートが WebView を外すと間に合わない（SSO の印がアプリに届かず、
+// CoCoToru のセッションが切れるたびに Microsoft のサインインに戻っていた。2026-12-13 にシミュレーターで確かめた）。
+// そこで patches/react-native-webview+14.0.1.patch で、画面を読み終えたと知らせる前に WebView のクッキーをすべて写す。
 // 写すのは足したものだけで、消したものは写らない。WebView は開くたびに新しい保存域を使う（cacheEnabled={false}）が、
 // iOS は開くときにアプリの通信のクッキーをすべて写して始まり、Android はアプリとクッキーを共有する。
 // ログアウトでは、CoCoToru・SSO・Microsoft の返事がそのクッキーを消し、そのあとアプリが端末のクッキーをすべて消す
