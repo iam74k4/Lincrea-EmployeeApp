@@ -88,7 +88,8 @@ LINCREA は TestFlight で配る。develop にプルリクエストをマージ�
 - デモで見られるもの: マイアプリの一覧、勤怠 TiMS（勤務表・1日の登録・勤務表申請・各種申請と取り下げ・承認待ち）、
   給与・賞与明細（デモでは明細のパスワードを聞かない）、住民税の通知書、健康診断（予約・受診・配偶者の受診）、資格取得者の検索、
   Walk the Talk（歩数入力を開くと、ヘルスケアの歩数が今日までの欄に入る。目標歩数・ランキング）、
-  会議室予約（空き状況の時間割・空いている所のタップで時間を選び、その場のシートで予約・取り消す・予約の箱を押して詳細のシート・時間割の上での変更〔枠の長押しで別の時間・会議室へ。下の帯から会議室を選び直せる〕と元に戻す・取消・予約一覧〔行を押して同じ詳細のシート。「変更」で、その会議室の 1 日の時間割の上で変える〕。CoCoToru にはつながず、サインインのシートも出ない）
+  会議室予約（空き状況の時間割・空いている所のタップで時間を選び、その場のシートで予約・取り消す・予約の箱を押して詳細のシート・時間割の上での変更〔枠の長押しで別の時間・会議室へ。下の帯から会議室を選び直せる〕と元に戻す・取消・予約一覧〔行を押して同じ詳細のシート。「変更」で、その会議室の 1 日の時間割の上で変える〕。CoCoToru にはつながず、サインインのシートも出ない）、
+  金券（所有金券と履歴・金券をわたす・金券精算申請〔被配分者を所属でまとめて選び、配分金額は等級で自動で振り分け。領収書は写真を撮るか選ぶ〕・承認と判定。L-Connec+ にはつながず、写真も端末の中だけ）
 - 登録・申請は、アプリのメモリの中の見本に入るだけ（アプリを閉じるか、ログアウトすると初めに戻る）。Face ID でのログインは、デモでは使わない
 - マイアプリの上に「デモ: 見本のデータです」と出る（デモは、各機能の `*Source.ts` が src/demo/ の見本を返す。サーバーには一度も問い合わせない）
 
@@ -115,6 +116,10 @@ Things to try after signing in:
   selected slot and drag it to another time or room) or cancelled. The
   予約一覧 tab lists your bookings and opens the same details sheet (sample
   data only; the real system is not contacted)
+- Vouchers (金券): company vouchers. See your balance and history, give
+  vouchers to coworkers, apply to be paid back (pick coworkers to share the
+  amount with, attach receipt photos from the camera or photo library), and
+  approve applications (sample data only; photos stay on the device)
 - Face ID sign-in is available for real accounts only
 ```
 
@@ -238,6 +243,8 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
   アプリからログアウトしたときと、別の人がログインする前に、端末のクッキーをすべて消す。Android は端末のバックアップを止めている
   （app.json の `android.allowBackup: false`。印を新しい端末へ写さない）。iPhone のバックアップには入る（暗号化され、同じ Apple ID でしか戻せない）。
   「App のプライバシー」の「連絡先情報」の「メールアドレス」（アプリの機能のため・名前と結びつく）を答えるかも、審査に出す前に決める
+- **金券（L-Connec+）**: サインインは会議室予約と同じく Microsoft（会社のメールアドレスを `login_hint` に渡す）。端末に残すのは更新用のトークンとだれのものかだけ（この端末のキーチェーン）。
+  精算申請の領収書は、撮った・選んだ写真を会社の L-Connec+ の置き場（S3）へ送る。「App のプライバシー」の「写真またはビデオ」（アプリの機能のため・名前と結びつく）を答えるかも、審査に出す前に決める
 - **輸出の規制**（暗号）: 通信の暗号（HTTPS）とログインだけなので「使っていない」（app.json の `usesNonExemptEncryption: false`）
 - **アカウントの削除**: アプリの中でアカウントを作らない（会社が作る）ので、削除の仕組みは要らない
 - 審査に出したら、すぐ develop の `version` を上げる（上の「版の名前と番号」）

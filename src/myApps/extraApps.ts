@@ -23,13 +23,8 @@ export const ROOMS_APP: MyApp = extra('CoCoToru', '会議室予約', 'CoCoToru �
 /** L-Connec+（社内の金券）。ログインは Microsoft のシングルサインオン（EZCraft とは別） */
 export const VOUCHERS_APP: MyApp = extra('LConnecPlus', '金券', 'L-Connec+ の金券');
 
-/**
- * 金券を一覧に出すか。L-Connec+ の書き込み（わたす・申請・判定・領収書）は、まだ本物で一度も送って確かめていないので、
- * 開発中のビルド（シミュレーターなど）だけに出す。TestFlight・Google Play のビルドでは出さない。確かめたら、どのビルドにも出す
- */
-export const VOUCHERS_LISTED = __DEV__;
-
-export const EXTRA_APPS: readonly MyApp[] = VOUCHERS_LISTED ? [ROOMS_APP, VOUCHERS_APP] : [ROOMS_APP];
+/** EZCraft の外のアプリ（どのビルドにも出す。金券は 2026-12-14 に所有者の決めで TestFlight にも出した） */
+export const EXTRA_APPS: readonly MyApp[] = [ROOMS_APP, VOUCHERS_APP];
 
 /** EZCraft の一覧に、ここのアプリを足す（同じ ID が EZCraft にあれば、EZCraft のほうを使う） */
 export function withExtraApps(apps: readonly MyApp[]): MyApp[] {
