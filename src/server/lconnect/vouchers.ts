@@ -7,7 +7,8 @@
 //   - 書き込み（Web 版と同じ本文）: POST /money-ticket/transfer（わたす）・POST /money-ticket/apply（申請）・
 //     PUT /money-ticket/apply/<id>/judgment（判定）
 // 日時は L-Connec+ のまま（'YYYY-MM-DD HH:MM:SS'、日本時間）。分までにする。
-// 社員の一覧にはメールアドレスも入る（Web 版は、被配分者・承認者の本文に入れて送る）。メモリにだけ置き、ログに出さない。
+// 社員の一覧（社員番号・名前・部署・部門コード・職位。2026-12-13 に確かめた。メールアドレスもかなも入っていない）は、メモリにだけ置き、
+// ログに出さない。
 import type {
   ApplyCategory,
   ApplyDraft,
@@ -104,23 +105,17 @@ export function forgetMyself(): void {
 
 // ---- 社員の一覧 ----
 
-/** 社員の一覧の 1 人（この中だけで使う。画面には VoucherPerson だけ渡す） */
-type Member = { person: VoucherPerson; email: string; deptCode: string; position: string; key: string };
-
-/** 探すときの字（空白をのぞき、全角の英数字を半角に、小文字に） */
-export function searchKeyOf(text: string): string {
-  return text
-    .replace(/[\s　]/g, '')
-    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-    .toLowerCase();
-}
+/**
+ * 社員の一覧の 1 人（この中だけで使う。画面には VoucherPerson だけ渡す）。email は一覧に入っていない（空）。
+ * Web 版は一覧の email をそのまま本文に入れるので、入っていれば同じく送る
+ */
+type Member = { person: VoucherPerson; email: string; deptCode: string; position: string };
 
 export function membersOf(raw: unknown): Member[] {
   return list(raw).flatMap((r) => {
     const id = str(r.bs);
     if (!id) return [];
-    const person = { id, name: str(r.name), dept: str(r.dept) };
-    return [{ person, email: str(r.email), deptCode: str(r.dept_code), position: str(r.position), key: searchKeyOf(`${person.name} ${person.dept}`) }];
+    return [{ person: { id, name: str(r.name), dept: str(r.dept) }, email: str(r.email), deptCode: str(r.dept_code), position: str(r.position) }];
   });
 }
 
@@ -138,6 +133,11 @@ function members(): Promise<Member[]> {
   return directory;
 }
 
+/** 社員の一覧を読んでおく（入力の画面を開くとき。社員を探すシートの中で、サインインが要ることにならないように） */
+export async function preloadMembers(): Promise<void> {
+  await members();
+}
+
 /**
  * 承認者に選べる職位の下限（Web 版と同じ: 自分の職位が 1011 以下か分からなければ 1010、それより上なら 1020。
  * 職位のコードは同じ桁の数字の字なので、字の大小で比べる）
@@ -147,23 +147,18 @@ export function approverFloorOf(myPosition: string): string {
 }
 
 /**
- * 社員を名前・部署で探す（空白で区切った語をすべて含む人。Web 版は 1 語の部分一致。何も打っていなければ一覧の初めから）。
- * role が approver なら、承認者に選べる職位の人だけ。多すぎると選べないので 50 人まで
+ * 選べる社員（一覧の並びのまま。探す・並べるのは src/vouchers/peopleSearch.ts）。role が approver なら、承認者に選べる職位の人だけ
  */
-export async function searchMembers(text: string, role: 'anyone' | 'approver'): Promise<VoucherPerson[]> {
-  const words = text.split(/[\s　]+/).map(searchKeyOf).filter(Boolean);
+export async function listMembers(role: 'anyone' | 'approver'): Promise<VoucherPerson[]> {
   const [all, mine] = await Promise.all([members(), role === 'approver' ? myself() : null]);
   const floor = mine ? approverFloorOf(mine.position) : '';
-  return all
-    .filter((m) => words.every((w) => m.key.includes(w)) && (!floor || m.position >= floor))
-    .slice(0, 50)
-    .map((m) => m.person);
+  return all.filter((m) => !floor || m.position >= floor).map((m) => m.person);
 }
 
-/** 社員のメールアドレスと部門コード（本文に入れる。一覧にいなければ空） */
-async function memberOf(id: string): Promise<{ email: string; deptCode: string }> {
+/** 社員のメールアドレス（一覧に入っていなければ undefined）と部門コード（本文に入れる。一覧にいなければ空） */
+async function memberOf(id: string): Promise<{ email: string | undefined; deptCode: string }> {
   const found = (await members()).find((m) => m.person.id === id);
-  return { email: found?.email ?? '', deptCode: found?.deptCode ?? '' };
+  return { email: found?.email || undefined, deptCode: found?.deptCode ?? '' };
 }
 
 // ---- 所有金券・件数・履歴 ----
@@ -380,11 +375,18 @@ const CATEGORY_CODE: Record<ApplyCategory, string> = { 一般: '1', 社内交際
 const USAGE_CODE: Record<string, string> = { '飲食・差入': '11', 物品購入: '12', ゴルフ: '13', レジャー: '14', 凛カップ景品: '21', LMO: '22', 祀: '23' };
 const PEOPLE_CODE: Record<Exclude<PeopleRange, ''>, string> = { '1〜5': '1', '6〜10': '2', '11〜': '3' };
 
-/** 本文の人（メールアドレスと部門コードは、社員の一覧から） */
-export type Who = { person: VoucherPerson; email: string; deptCode: string };
+/**
+ * 本文の人（部門コードは社員の一覧から）。email は、本人は /users/me のもの（無ければ空）、ほかの人は社員の一覧のもの。
+ * 社員の一覧にも承認の経路にもメールアドレスは入っていないので、Web 版の本文は、本人のほかは email の項目ごと無い
+ * （undefined を JSON にすると消える）。undefined なら、アプリも項目を入れない
+ */
+export type Who = { person: VoucherPerson; email: string | undefined; deptCode: string };
 
 /** 本文に入れる人: 本人・被配分者（draft.distributions と同じ並び）・承認者のメールアドレス（draft.approvers と同じ並び） */
-export type ApplyPeople = { me: Who; others: readonly Who[]; approverEmails: readonly string[] };
+export type ApplyPeople = { me: Who; others: readonly Who[]; approverEmails: readonly (string | undefined)[] };
+
+/** email が分からなければ、項目ごと入れない（Web 版と同じ） */
+const emailOf = (email: string | undefined) => (email === undefined ? {} : { email });
 
 /** 画面で聞いた・要った項目（src/vouchers/voucherRules.ts の決まり） */
 export type ApplyNeeds = { dateReason: boolean; soloReason: boolean; online: boolean };
@@ -407,7 +409,7 @@ export function applyBodyOf(draft: ApplyDraft, people: ApplyPeople, needs: Apply
     authorizer_bs: w.person.id,
     name: w.person.name,
     dept: w.person.dept,
-    email: w.email,
+    ...emailOf(w.email),
     amounts,
     pno: entertainment ? '90' : w.deptCode,
     pnoReadOnly: entertainment,
@@ -438,7 +440,7 @@ export function applyBodyOf(draft: ApplyDraft, people: ApplyPeople, needs: Apply
       authorizer_bs: a.person.id,
       name: a.person.name,
       dept: a.person.dept,
-      email: approverEmails[i] ?? '',
+      ...emailOf(approverEmails[i]),
     })),
     bankAccount: BANK_CODE[draft.bankAccount],
   };

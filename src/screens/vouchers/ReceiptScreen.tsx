@@ -4,14 +4,14 @@ import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { Button, Empty, Loaded, Screen } from '../../components/ui/kit';
+import { Button, Empty, Screen } from '../../components/ui/kit';
 import { useServerData } from '../../components/ui/useServerData';
 import { useWrite } from '../../components/ui/useWrite';
 import { useColors } from '../../core/theme';
 import type { Receipt } from '../../models/vouchers';
 import { useSession } from '../../session/SessionContext';
 import { loadApply, openReceiptPdf } from '../../vouchers/vouchersSource';
-import { Pair, ReceiptImage, ReceiptPaper } from './voucherParts';
+import { Pair, ReceiptImage, ReceiptPaper, VouchersLoaded } from './voucherParts';
 
 export function ReceiptScreen({ applyId, index }: { applyId: string; index: number }) {
   const { session } = useSession();
@@ -32,9 +32,9 @@ export function ReceiptScreen({ applyId, index }: { applyId: string; index: numb
       }
     >
       <Stack.Screen options={{ title: count > 1 ? `領収書（${shown + 1} / ${count}）` : '領収書' }} />
-      <Loaded data={one.data} failure={one.failure} loading={one.loading} onRetry={one.reload}>
+      <VouchersLoaded data={one.data} failure={one.failure} loading={one.loading} onRetry={one.reload}>
         {() => (receipts[shown] ? <OneReceipt key={receipts[shown].id} r={receipts[shown]} /> : <Empty text="領収書が見つかりませんでした。" />)}
-      </Loaded>
+      </VouchersLoaded>
     </Screen>
   );
 }

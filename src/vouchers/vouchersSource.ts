@@ -8,7 +8,8 @@
 // 書き込み（金券をわたす・精算申請・判定）も L-Connec+ に送る（Web 版と同じ口・同じ本文。src/server/lconnect/vouchers.ts）。
 // 領収書の写真は、選んだときに L-Connec+ の置き場（S3）へ送り、申請には置いた名前を送る（Web 版と同じ）。
 // 審査用のデモは、見本だけを変える（サーバーには何も送らない）。
-import { loadTimsMe } from '../attendance/timsSource';
+// 社員を選ぶときのかなは、EZCraft（勤怠 TiMS）の社員の表から、社員番号で引く（L-Connec+ の社員の一覧には、かながない）。
+import { loadTimsMe, NotInTimsError } from '../attendance/timsSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import {
@@ -21,8 +22,10 @@ import {
   demoJudge,
   demoLots,
   demoNewReceipt,
+  demoPhotoReceipt,
+  DEMO_READINGS,
   demoPendingCount,
-  demoSearchPeople,
+  demoPeople,
   demoSubmitApply,
   demoTransfer,
 } from '../demo/demoVouchers';
@@ -43,6 +46,7 @@ import type {
 import { clearCookies } from '../platform/cookies';
 import { openFile, readBytes, saveIncomingBytes } from '../platform/files';
 import type { PickedPhoto } from '../platform/photos';
+import { fetchEmployeeReadings } from '../server/ezcraft/tims/readings';
 import { serverFetch } from '../server/http';
 import { bindAccount, finishSignIn, isCallback, isSignInFrame, isSignInPage, keepSignIn, LConnectSignInRequiredError, signedInOwner, signOut, startSignIn, withEmailHint } from '../server/lconnect/client';
 import { forgetAwsKeys, putReceipt, receiptUrl } from '../server/lconnect/receipts';
@@ -55,12 +59,14 @@ import {
   fetchRoute,
   fetchTransfer,
   forgetMyself,
+  listMembers,
   myself,
-  searchMembers,
+  preloadMembers,
   sendApply,
   sendJudgment,
   sendTransfer,
 } from '../server/lconnect/vouchers';
+import { searchPeople } from './peopleSearch';
 import { asksOnline, needsDateReason, needsSoloReason } from './voucherRules';
 import { requestVouchersSignIn, settleVouchersSignIn, vouchersSignInSettled } from './vouchersSignIn';
 
@@ -112,18 +118,67 @@ export type VoucherFormBase = { me: VoucherPerson; lots: VoucherLot[]; approvers
 
 export async function loadVoucherFormBase(session: Session, options: Options = {}): Promise<VoucherFormBase> {
   if (session.demo) return { me: DEMO_VOUCHER_ME, lots: demoLots(), approvers: demoApprovers(), bankAccounts: ['給与口座'], bankAccount: '給与口座' };
+  void readingsOf(session); // 社員を選ぶ前に、かなを読み始めておく
   return signedIn(session, async () => {
-    const [me, lots, approvers] = await Promise.all([myself(), fetchLots(options), fetchRoute()]);
+    // 社員の一覧もここで読んでおく（探すときは、社員を探すシートの中なので、サインインのシートを出せない）
+    const [me, lots, approvers] = await Promise.all([myself(), fetchLots(options), fetchRoute(), preloadMembers()]);
     return { me: me.person, lots, approvers, bankAccounts: me.bankAccounts, bankAccount: me.defaultBankAccount };
   });
 }
 
+/** 社員を探す途中でサインインが要ることになったときの文（探すシートの上には、サインインのシートを出せない） */
+const SEARCH_SIGN_IN_NEEDED = 'L-Connec+ へのサインインが必要です。入力画面を開き直してください。';
+
 /**
- * 社員を名前・部署で探す（わたす相手・被配分者・第１承認者を選ぶ）。role が approver なら、Web 版と同じく、承認者に選べる職位の人だけ
+ * 社員を名前・かな・社員番号・部署で探す（わたす相手・被配分者・承認者を選ぶ。決まりは src/vouchers/peopleSearch.ts）。
+ * role が approver なら、Web 版と同じく、承認者に選べる職位の人だけ。自分と exclude（選んである人）は出さない。
+ * 呼ぶのは社員を探すシートの中なので、サインインが要っても、サインインのシートは出さない（iPhone は、シートの上に別のシートを
+ * 出せず、待ちが解けなくなる）。社員の一覧は、入力の画面を開くときに読んである（loadVoucherFormBase）
  */
-export async function searchVoucherPeople(session: Session, text: string, _signal?: AbortSignal, role: 'anyone' | 'approver' = 'anyone'): Promise<VoucherPerson[]> {
-  if (session.demo) return demoSearchPeople(text);
-  return signedIn(session, () => searchMembers(text, role));
+export async function searchVoucherPeople(
+  session: Session,
+  text: string,
+  options: { role?: 'anyone' | 'approver'; exclude?: readonly string[] } = {},
+): Promise<VoucherPerson[]> {
+  if (session.demo) return searchPeople(demoPeople(), text, { readings: DEMO_READINGS, me: DEMO_VOUCHER_ME, exclude: options.exclude });
+  const [[people, mine], readings] = await Promise.all([
+    signedIn(session, () => Promise.all([listMembers(options.role ?? 'anyone'), myself()]), { sheet: false }),
+    readingsSoon(session),
+  ]);
+  return searchPeople(people, text, { readings, me: mine.person, exclude: options.exclude });
+}
+
+/** 社員のかな（社員番号 → かな）。ログインしている人ごとに一度だけ読む。読めなかったら、そのときを覚える */
+type Readings = { user: string; asked: Promise<ReadonlyMap<string, string>>; failedAt: number | null };
+let readings: Readings | null = null;
+
+/** かなを読めなかったあと、読み直すまでの間（探すたびに EZCraft を読まない） */
+const READINGS_RETRY_MS = 5 * 60_000;
+/** 探すときに、かなを待つ長さ（間に合わなければ、かななしで探す。かなは、なくても探せる） */
+const READINGS_WAIT_MS = 1_500;
+const NO_READINGS: ReadonlyMap<string, string> = new Map();
+
+/** かなを読む（読めなければ、かななしで探す。しばらくしてから読み直す） */
+function readingsOf(session: Session): Promise<ReadonlyMap<string, string>> {
+  const failed = readings?.failedAt ?? null;
+  if (readings?.user !== session.username || (failed !== null && Date.now() - failed > READINGS_RETRY_MS)) {
+    const entry: Readings = { user: session.username, asked: Promise.resolve(NO_READINGS), failedAt: null };
+    entry.asked = fetchEmployeeReadings().catch((): ReadonlyMap<string, string> => {
+      entry.failedAt = Date.now();
+      return NO_READINGS;
+    });
+    readings = entry;
+  }
+  return readings.asked;
+}
+
+/** 探すときのかな（少しだけ待つ。EZCraft が遅い・止まっているときも、探す結果をすぐ出す） */
+function readingsSoon(session: Session): Promise<ReadonlyMap<string, string>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<ReadonlyMap<string, string>>((resolve) => {
+    timer = setTimeout(() => resolve(NO_READINGS), READINGS_WAIT_MS);
+  });
+  return Promise.race([readingsOf(session), late]).finally(() => clearTimeout(timer));
 }
 
 /** 金券をわたす（lots は入力の画面に出した並び。金額はこの並び） */
@@ -150,8 +205,12 @@ export function addSampleReceipt(date: string, amount: number): Receipt {
   return demoNewReceipt(date, amount);
 }
 
-/** 選んだ写真を領収書として L-Connec+ の置き場へ送る（送った名前を申請に入れる）。この端末の写真は、画面の見本に使う */
+/**
+ * 選んだ写真を領収書として L-Connec+ の置き場へ送る（送った名前を申請に入れる）。この端末の写真は、画面の見本に使う。
+ * 審査用のデモは送らず、この端末の中だけの領収書にする
+ */
 export async function addReceiptPhoto(session: Session, photo: PickedPhoto): Promise<Receipt> {
+  if (session.demo) return demoPhotoReceipt(photo.uri);
   const bytes = await readBytes(photo.uri);
   const id = await signedIn(session, () => putReceipt(bytes, photo.mime));
   return { kind: 'file', id, pdf: false, local: photo.uri };
@@ -160,6 +219,7 @@ export async function addReceiptPhoto(session: Session, photo: PickedPhoto): Pro
 /** 領収書の画像を見る URL（選んだばかりなら、この端末の写真。L-Connec+ の領収書は、15 分だけ使える URL） */
 export async function receiptImageUri(session: Session, receipt: Extract<Receipt, { kind: 'file' }>): Promise<string> {
   if (receipt.local) return receipt.local;
+  if (session.demo) throw new Error('この領収書は表示できません。'); // 見本の領収書は、この端末の写真か描いたもの
   return signedIn(session, () => receiptUrl(receipt.id));
 }
 
@@ -180,14 +240,18 @@ export const VOUCHERS_SIGN_IN_NEEDED = 'L-Connec+ へのサインインが必要
 /** サインインしたのが、EZCraft にログインしている人と別の人だった */
 const WRONG_ACCOUNT = 'EZCraft にログインしている人と別のアカウントで、L-Connec+ にサインインしました。ご自身の Microsoft アカウントでサインインしてください。';
 
-/** L-Connec+ を読む。サインインが要れば、シートを出して待ち、サインインできたら一度だけ読み直す */
-async function signedIn<T>(session: Session, work: () => Promise<T>): Promise<T> {
+/**
+ * L-Connec+ を読む。サインインが要れば、シートを出して待ち、サインインできたら一度だけ読み直す。
+ * sheet が false なら、シートを出さずに「サインインが必要」で止める（ほかのシートの中から呼ぶとき）
+ */
+async function signedIn<T>(session: Session, work: () => Promise<T>, { sheet = true }: { sheet?: boolean } = {}): Promise<T> {
   await vouchersSignInSettled();
   await bindAccount(session.username); // 端末に残っているのが別の人のものなら、取り消して消す
   try {
     return await work();
   } catch (e) {
     if (!(e instanceof LConnectSignInRequiredError)) throw e;
+    if (!sheet) throw new LConnectSignInRequiredError(SEARCH_SIGN_IN_NEEDED);
     if ((await requestVouchersSignIn()) !== 'ok') throw new LConnectSignInRequiredError(VOUCHERS_SIGN_IN_NEEDED);
     return work();
   }
@@ -222,19 +286,32 @@ export function vouchersSignInWithHint(url: string, email: string): string {
   return withEmailHint(url, email);
 }
 
-/** EZCraft にログインしている人の会社のメールアドレス（勤怠の社員の表。分からなければ空）。サインインの画面に渡し、サインインした人と比べる */
-export async function expectedEmail(session: Session): Promise<string> {
+/** 本人かを確かめられなかった（勤怠の社員の表を読めなかった）。サインインは残さない */
+const CHECK_FAILED = 'ご本人の確認ができませんでした。通信環境の良い場所で、もう一度サインインしてください。';
+
+/**
+ * EZCraft にログインしている人の会社のメールアドレス（勤怠の社員の表）。勤怠にいない・メールアドレスがなければ空。
+ * 読めなかった（通信・ログインが切れた など）ときは投げる（「分からない」と「読めなかった」を分ける）
+ */
+async function timsEmail(session: Session): Promise<string> {
   try {
     return (await loadTimsMe(session, todayString())).email.trim().toLowerCase();
-  } catch {
-    return '';
+  } catch (e) {
+    if (e instanceof NotInTimsError) return '';
+    throw e;
   }
+}
+
+/** サインインの画面に渡す会社のメールアドレス（分からない・読めなければ空。Microsoft の画面で入れてもらう） */
+export async function expectedEmail(session: Session): Promise<string> {
+  return timsEmail(session).catch(() => '');
 }
 
 /**
  * サインインを終える（WebView が戻り先に着いた URL を渡す）: コードをトークンに替え、入ったのが EZCraft にログインしている人かを
  * L-Connec+ の自分のメールアドレスで確かめてから、端末に残す。別の人なら、取り消して投げる。
- * どちらかのメールアドレスが分からなければ比べない（このシートで本人が Microsoft にサインインしたものとして使う）
+ * どちらかのメールアドレスがない（勤怠にいない・空）なら比べない（このシートで本人が Microsoft にサインインしたものとして使う）。
+ * 勤怠の社員の表を読めなかったときは、比べずに残すことはせず、取り消して投げる
  */
 export async function finishVouchersSignIn(session: Session, url: string): Promise<void> {
   await bindAccount(session.username);
@@ -242,7 +319,12 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
   forgetMyself();
   forgetAwsKeys();
   try {
-    const [found, expected] = await Promise.all([myself(), expectedEmail(session)]);
+    const [found, expected] = await Promise.all([
+      myself(),
+      timsEmail(session).catch(() => {
+        throw new Error(CHECK_FAILED);
+      }),
+    ]);
     if (expected && found.email && found.email.toLowerCase() !== expected) throw new Error(WRONG_ACCOUNT);
   } catch (e) {
     forgetMyself();
@@ -253,12 +335,13 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
 }
 
 /**
- * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた自分を忘れ、出していたシートを閉じる。
+ * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた自分と社員のかなを忘れ、出していたシートを閉じる。
  * 使う人がログアウトしたときは、L-Connec+ からもサインアウトする（更新用のトークンを取り消して消す。Cognito と Microsoft の画面の
  * クッキーは、会議室予約のログアウトと一緒に、端末のクッキーごと消える）。ログインが切れて戻るときは残す（同じ人が入り直したら使う）
  */
 export function forgetVouchers(options: { byUser: boolean }): void {
   settleVouchersSignIn('cancel');
+  readings = null;
   forgetMyself();
   forgetAwsKeys();
   if (options.byUser) void signOut();

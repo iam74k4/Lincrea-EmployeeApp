@@ -1,5 +1,5 @@
 // 承認: 自分が判定する金券精算申請。未判定は選ぶと判定の画面、判定済みは申請の詳細を開く
-// （判定は、まだ見本〔審査用のデモ〕だけ。L-Connec+ の申請は、未判定も申請の詳細を開く）。
+// （判定は L-Connec+ に送る。審査用のデモは見本だけを変える）。
 import { useCallback, useState } from 'react';
 
 import { CardList, Empty, Segmented } from '../../components/ui/kit';

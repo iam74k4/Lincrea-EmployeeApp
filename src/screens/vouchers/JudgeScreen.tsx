@@ -3,7 +3,7 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 
-import { Button, Empty, Loaded, Screen, Section, TextArea } from '../../components/ui/kit';
+import { Button, Empty, Screen, Section, TextArea } from '../../components/ui/kit';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -11,7 +11,7 @@ import type { Judgment, VoucherApply } from '../../models/vouchers';
 import { useSession } from '../../session/SessionContext';
 import { judgmentProblem, yen } from '../../vouchers/voucherRules';
 import { judgeApply, loadApply } from '../../vouchers/vouchersSource';
-import { AmountHead, ApplyBody, Pair, StatusBadge, VouchersNote } from './voucherParts';
+import { AmountHead, ApplyBody, Pair, StatusBadge, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const TITLE = '判定';
 const INPUT_ERROR = '入力項目エラー';
@@ -25,7 +25,7 @@ export function JudgeScreen({ id }: { id: string }) {
     <Screen refreshing={one.refreshing} onRefresh={one.refresh}>
       <Stack.Screen options={{ title: '申請の判定' }} />
       <VouchersNote />
-      <Loaded data={one.data} failure={one.failure} loading={one.loading} onRetry={one.reload}>
+      <VouchersLoaded data={one.data} failure={one.failure} loading={one.loading} onRetry={one.reload}>
         {({ a: found }) =>
           found ? (
             <>
@@ -39,7 +39,7 @@ export function JudgeScreen({ id }: { id: string }) {
             <Empty text="申請が見つかりませんでした。" />
           )
         }
-      </Loaded>
+      </VouchersLoaded>
     </Screen>
   );
 }

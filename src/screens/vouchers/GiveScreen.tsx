@@ -2,8 +2,8 @@
 // 所有金券の欄に、わたしたあとの残りをすぐに出す。足りなければ、わたさない。
 import { useCallback, useState } from 'react';
 
-import { Button, Field, Loaded, Row, Screen, Section, TextArea } from '../../components/ui/kit';
-import { dateLabel, SearchField, type Found } from '../../components/ui/pickers';
+import { Button, Field, Row, Screen, Section, TextArea } from '../../components/ui/kit';
+import { dateLabel, SearchField } from '../../components/ui/pickers';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -12,7 +12,7 @@ import type { TransferDraft, VoucherLot, VoucherPerson } from '../../models/vouc
 import { useSession } from '../../session/SessionContext';
 import { amountOf, recipientProblem, remainingAfter, transferProblem, transferTotal, yen } from '../../vouchers/voucherRules';
 import { giveVouchers, loadVoucherFormBase, searchVoucherPeople, type VoucherFormBase } from '../../vouchers/vouchersSource';
-import { TextButton, VouchersNote } from './voucherParts';
+import { foundPeople, PEOPLE_HINT, TextButton, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const TITLE = '金券をわたす';
 const INPUT_ERROR = '入力項目エラー';
@@ -23,9 +23,9 @@ export function GiveScreen() {
   if (base.data) return <GiveForm base={base.data} />;
   return (
     <Screen>
-      <Loaded data={base.data} failure={base.failure} loading={base.loading} onRetry={base.reload}>
+      <VouchersLoaded data={base.data} failure={base.failure} loading={base.loading} onRetry={base.reload}>
         {() => null}
-      </Loaded>
+      </VouchersLoaded>
     </Screen>
   );
 }
@@ -52,10 +52,11 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
   const total = transferTotal(draft);
   const left = remainingAfter(lots, draft);
 
+  // 選んである相手は、選ぶ欄に出さない（Web 版と同じ）
+  const chosen = entries.map((e) => e.person.id).join(',');
   const search = useCallback(
-    async (text: string, signal: AbortSignal): Promise<Found<VoucherPerson>[]> =>
-      (await searchVoucherPeople(session!, text, signal)).map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p })),
-    [session],
+    async (text: string) => foundPeople(await searchVoucherPeople(session!, text, { exclude: chosen.split(',') }), base.me),
+    [session, chosen, base.me],
   );
 
   const add = (person: VoucherPerson) => {
@@ -117,7 +118,7 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
         </Section>
       ))}
       <Section title={entries.length === 0 ? 'わたす相手' : undefined} footer="複数の相手に一度にわたせます。相手ごとに、有効期限ごとの金額を入力してください。">
-        <SearchField first label={entries.length === 0 ? '相手を選択' : '相手を追加'} value="" search={search} onPick={add} hint="名前・部署で探す" />
+        <SearchField first label={entries.length === 0 ? '相手を選択' : '相手を追加'} value="" search={search} onPick={add} hint={PEOPLE_HINT} />
       </Section>
       <Section title="メッセージ">
         <TextArea label="メッセージ" value={message} onChangeText={setMessage} placeholder="任意（相手に表示されます）" maxLength={200} />

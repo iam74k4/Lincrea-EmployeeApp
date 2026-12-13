@@ -124,6 +124,10 @@ async function putHeadersOf(keys: AwsKeys, path: string, mime: string, at: Date)
 
 let identityId: string | null = null;
 let keys: AwsKeys | null = null;
+/** もらっている途中の鍵（領収書のサムネイルが何枚もあるとき、同時に呼ばれても ID プールに頼むのは 1 回にする） */
+let asking: Promise<AwsKeys> | null = null;
+/** 鍵を忘れた回数（忘れる前に頼んだ返事は、覚えない） */
+let generation = 0;
 
 /** Cognito の ID プールに頼む（AWS の JSON の口。署名は要らない） */
 async function askIdentity<T>(target: string, body: unknown): Promise<T> {
@@ -138,30 +142,47 @@ async function askIdentity<T>(target: string, body: unknown): Promise<T> {
   return jsonOf<T>(text);
 }
 
-/** 一時的な AWS の鍵（切れる 5 分前までは、もらったものを使う） */
-async function awsKeys(now: number): Promise<AwsKeys> {
-  if (keys && keys.expiresAt - 5 * 60_000 > now) return keys;
+/** 一時的な AWS の鍵（切れる 5 分前までは、もらったものを使う。もらっている途中なら、それを待つ） */
+export function awsKeys(now: number): Promise<AwsKeys> {
+  if (keys && keys.expiresAt - 5 * 60_000 > now) return Promise.resolve(keys);
+  if (!asking) {
+    const asked = askKeys(now, generation);
+    asking = asked;
+    const done = () => {
+      if (asking === asked) asking = null;
+    };
+    asked.then(done, done);
+  }
+  return asking;
+}
+
+async function askKeys(now: number, asked: number): Promise<AwsKeys> {
   const logins = { [LOGIN_PROVIDER]: await idTokenForAws() };
-  if (!identityId) {
+  let id = identityId;
+  if (!id) {
     const got = await askIdentity<{ IdentityId?: string }>('GetId', { IdentityPoolId: LCONNECT_IDENTITY_POOL_ID, Logins: logins });
     if (!got.IdentityId) throw new LConnectError();
-    identityId = got.IdentityId;
+    id = got.IdentityId;
+    if (asked === generation) identityId = id;
   }
   const got = await askIdentity<{ Credentials?: { AccessKeyId?: string; SecretKey?: string; SessionToken?: string; Expiration?: number } }>('GetCredentialsForIdentity', {
-    IdentityId: identityId,
+    IdentityId: id,
     Logins: logins,
   });
   const c = got.Credentials;
   if (!c?.AccessKeyId || !c.SecretKey || !c.SessionToken) throw new LConnectError();
   // Expiration は 1970 年からの秒（AWS の JSON の決まり）
-  keys = { accessKeyId: c.AccessKeyId, secretKey: c.SecretKey, sessionToken: c.SessionToken, expiresAt: (c.Expiration ?? now / 1000 + 600) * 1000 };
-  return keys;
+  const fresh: AwsKeys = { accessKeyId: c.AccessKeyId, secretKey: c.SecretKey, sessionToken: c.SessionToken, expiresAt: (c.Expiration ?? now / 1000 + 600) * 1000 };
+  if (asked === generation) keys = fresh; // 途中で忘れた（サインインし直した・ログアウトした）なら、覚えない
+  return fresh;
 }
 
 /** 鍵を忘れる（サインインし直した・ログアウトした） */
 export function forgetAwsKeys(): void {
+  generation += 1;
   identityId = null;
   keys = null;
+  asking = null;
 }
 
 // ---- 置く・見る ----

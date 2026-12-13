@@ -6,12 +6,14 @@ import {
   demoHistory,
   demoJudge,
   demoLots,
+  DEMO_READINGS,
   demoPendingCount,
-  demoSearchPeople,
+  demoPeople,
   demoSubmitApply,
   resetDemoVouchers,
 } from '../demo/demoVouchers';
 import type { ApplyDraft, PeopleRange, TransferDraft, VoucherPerson } from '../models/vouchers';
+import { searchPeople } from '../vouchers/peopleSearch';
 import {
   amountOf,
   applyProblem,
@@ -218,9 +220,20 @@ describe('金券の見本（デモ）: 書き込みは見本だけを変える',
     expect(given.map((h) => h.amount).sort()).toEqual([1000, 500]);
   });
 
-  it('足りなければわたさない', () => {
+  it('足りなければわたさない。途中の相手で足りなくても、前の相手の分を引いたままにしない', () => {
     const before = demoLots();
     expect(() => demoGive({ recipients: [{ person: yamada, amounts: [before[0].amount + 1, 0] }], message: '' }, before)).toThrow();
+    const two = { recipients: [{ person: yamada, amounts: [before[0].amount, 0] }, { person: sato, amounts: [1, 0] }], message: '' };
+    expect(() => demoGive(two, before)).toThrow('金券が足りません');
+    expect(demoLots()).toEqual(before);
+    expect(demoHistory().filter((h) => h.kind === 'give' && h.contents === '山田 太郎へ金券受け渡し')).toHaveLength(0);
+  });
+
+  it('所有金券が足りない申請は、金券を引かずに断る', () => {
+    const before = demoLots();
+    const total = before.reduce((sum, l) => sum + l.amount, 0);
+    expect(() => demoSubmitApply(applyDraft({ amount: total + 1, receiptTotal: total + 1 }))).toThrow('所有金券が足りません');
+    expect(demoLots()).toEqual(before);
   });
 
   it('申請すると、自分の金券から使う分を、有効期限の早い金券から引く', () => {
@@ -245,8 +258,10 @@ describe('金券の見本（デモ）: 書き込みは見本だけを変える',
     expect(() => demoJudge(first.id, 'approve', '')).toThrow();
   });
 
-  it('社員は名前・部署の語で探せる', () => {
-    expect(demoSearchPeople('佐藤').map((p) => p.name)).toEqual(['佐藤 花子', '佐藤 健太', '佐藤 美穂']);
-    expect(demoSearchPeople('佐藤 開発').map((p) => p.name)).toEqual(['佐藤 健太']);
+  it('見本の社員は、かなで探せる（探し方は本物と同じ）', () => {
+    const find = (text: string) => searchPeople(demoPeople(), text, { readings: DEMO_READINGS, me: DEMO_VOUCHER_ME }).map((p) => p.name);
+    expect(find('さとう')).toEqual(['佐藤 健太', '佐藤 花子', '佐藤 美穂']);
+    expect(find('佐藤 開発')).toEqual(['佐藤 健太']);
+    expect(demoPeople().every((p) => DEMO_READINGS.has(p.id))).toBe(true);
   });
 });

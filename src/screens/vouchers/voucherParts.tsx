@@ -1,18 +1,31 @@
 // 金券の画面で共通に使う部品: 見本の知らせ・サインインが要るときの表示・状態のしるし・履歴と承認の行・金額の見出し・
-// 申請の中身・領収書・画面を開く道。
+// 申請の中身・領収書・社員を選ぶ欄の行・画面を開く道。
 import { router } from 'expo-router';
 import { Children, memo, type ReactNode, useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Badge, Button, Loaded, Note, Row, Section } from '../../components/ui/kit';
-import { dateLabel } from '../../components/ui/pickers';
+import { dateLabel, type Found } from '../../components/ui/pickers';
 import type { LoadFailure } from '../../components/ui/useServerData';
 import { sizes, useColors } from '../../core/theme';
-import type { ApplyStatus, ApprovalItem, Receipt, VoucherApply, VoucherHistory, VoucherTransfer } from '../../models/vouchers';
+import type { ApplyStatus, ApprovalItem, Receipt, VoucherApply, VoucherHistory, VoucherPerson, VoucherTransfer } from '../../models/vouchers';
 import { Icon } from '../../platform/icons';
 import { useSession } from '../../session/SessionContext';
 import { dayOf, isIncrease, judgmentTone, KIND_LABEL, peopleLabel, signedYen, statusTone, timeOf, yen } from '../../vouchers/voucherRules';
 import { receiptImageUri, usesSampleVouchers, VOUCHERS_SIGN_IN_NEEDED } from '../../vouchers/vouchersSource';
+
+/** 社員を探す欄のヒント */
+export const PEOPLE_HINT = '名前・かな・社員番号・部署で探す';
+
+/**
+ * 探した社員を、選ぶ欄の行にする（並びは searchVoucherPeople のまま: 自分と同じ部署の人が先）。
+ * 同じ部署の人とほかの人が両方いれば、「同じ部署」「ほかの部署」の見出しで分ける
+ */
+export function foundPeople(people: readonly VoucherPerson[], me: VoucherPerson): Found<VoucherPerson>[] {
+  const near = (p: VoucherPerson) => me.dept !== '' && p.dept === me.dept;
+  const mixed = people.some(near) && !people.every(near);
+  return people.map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p, group: mixed ? (near(p) ? '同じ部署' : 'ほかの部署') : undefined }));
+}
 
 export function openApply(id: string) {
   router.push({ pathname: '/vouchers/apply', params: { id } });

@@ -2,7 +2,7 @@
 // 本文は Web 版の JS と同じ形・同じ値か、署名は AWS の説明の例（examplebucket）と同じ値になるかを確かめる。中身は作り物。
 import type { ApplyDraft } from '../models/vouchers';
 import { authorizationOf, hmac, presignedUrl, receiptNameOf, uriEncode } from '../server/lconnect/receipts';
-import { applyBodyOf, approverFloorOf, lotsOf, membersOf, routeOf, searchKeyOf, transferBodyOf } from '../server/lconnect/vouchers';
+import { applyBodyOf, approverFloorOf, lotsOf, membersOf, routeOf, transferBodyOf } from '../server/lconnect/vouchers';
 
 jest.mock('../server/http', () => ({ serverFetch: jest.fn(), textWithin: jest.fn() }));
 jest.mock('expo-secure-store', () => ({}));
@@ -124,10 +124,16 @@ describe('承認の経路・社員の一覧', () => {
     ]);
   });
 
-  it('探す字は空白をのぞき、全角の英数字を半角に', () => {
-    expect(searchKeyOf('見本　Ｔａｒｏ 01')).toBe('見本taro01');
-    const [m] = membersOf([{ bs: '000002', name: '見本 花子', dept: '見本課', email: 'h@example.com', dept_code: '0100', position: '1010' }]);
-    expect(m).toMatchObject({ person: hanako, email: 'h@example.com', deptCode: '0100', position: '1010', key: '見本花子見本課' });
+  it('社員の一覧: 社員番号・名前・部署・部門コード・職位（メールアドレスは、一覧になければ空）。社員番号のない行は読まない', () => {
+    const list = membersOf([
+      { bs: '000002', name: '見本 花子', dept: '見本課', dept_code: '0100', position: '1010' },
+      { bs: '000003', name: '見本 次郎', dept: '見本課', email: 'j@example.com', dept_code: '0100', position: '1000' },
+      { name: '番号なし' },
+    ]);
+    expect(list).toEqual([
+      { person: hanako, email: '', deptCode: '0100', position: '1010' },
+      { person: { id: '000003', name: '見本 次郎', dept: '見本課' }, email: 'j@example.com', deptCode: '0100', position: '1000' },
+    ]);
   });
 
   it('承認者に選べる職位の下限（Web 版と同じ: 1011 以下か分からなければ 1010、より上なら 1020）', () => {
@@ -197,6 +203,19 @@ describe('申請の本文（Web 版と同じ形・同じ値）', () => {
       ],
       bankAccount: '0',
     });
+  });
+
+  it('メールアドレスの分からない被配分者・承認者は、email の項目ごと入れない（Web 版は undefined を送り、JSON で消える）。本人は空でも入れる', () => {
+    const unknown = {
+      me: { person: me, email: '', deptCode: '0100' },
+      others: [{ person: hanako, email: undefined, deptCode: '0200' }],
+      approverEmails: [undefined, undefined],
+    };
+    const body = applyBodyOf(draft(), unknown, { dateReason: true, soloReason: false, online: true });
+    expect(body.distributor[0]).toMatchObject({ authorizer_bs: '000001', email: '' });
+    expect('email' in body.distributor[1]).toBe(false);
+    expect(body.superior.some((a) => 'email' in a)).toBe(false);
+    expect(JSON.parse(JSON.stringify(body)).superior[0]).toEqual({ approvalType: '2', route: '第１承認', authorizer_bs: '000009', name: '見本 部長', dept: '見本部' });
   });
 
   it('本人の分が 0 円なら、本人は入れない。１人精算の理由は要るときだけ', () => {

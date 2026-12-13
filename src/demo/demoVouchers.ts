@@ -3,7 +3,6 @@
 // 名前・店はすべて作り物。日付は今日から数えて置く（開くたびに同じ並びになる）。
 import { addDays, dateOf, monthEnd, shiftMonth } from '../core/calendar';
 import { japanTime, todayString } from '../core/clock';
-import { matchesWords } from '../core/text';
 import type {
   ApplyDraft,
   ApplyStatus,
@@ -24,20 +23,23 @@ import { DEMO_PERSON } from './demoAccount';
 
 export const DEMO_VOUCHER_ME: VoucherPerson = { id: 'me', name: DEMO_PERSON, dept: 'デモ部 見本課' };
 
-const person = (id: string, name: string, dept: string): VoucherPerson => ({ id, name, dept });
-
-const PEOPLE: VoucherPerson[] = [
-  person('p01', '山田 太郎', '営業部'),
-  person('p02', '佐藤 花子', '総務部'),
-  person('p03', '鈴木 一郎', '開発部'),
-  person('p04', '高橋 健', '開発部'),
-  person('p05', '田中 美咲', '営業部'),
-  person('p06', '中村 陽子', '管理部'),
-  person('p07', '伊藤 翔', '開発部'),
-  person('p08', '佐藤 健太', '開発部'),
-  person('p09', '佐藤 美穂', '営業部'),
-  person('p10', '小林 直樹', '人事総務部'),
+/** 見本の社員と、そのかな（本物は、かなを EZCraft の社員の表から引く） */
+const SAMPLE_PEOPLE: [id: string, name: string, kana: string, dept: string][] = [
+  ['p01', '山田 太郎', 'ヤマダ タロウ', '営業部'],
+  ['p02', '佐藤 花子', 'サトウ ハナコ', '総務部'],
+  ['p03', '鈴木 一郎', 'スズキ イチロウ', '開発部'],
+  ['p04', '高橋 健', 'タカハシ ケン', '開発部'],
+  ['p05', '田中 美咲', 'タナカ ミサキ', '営業部'],
+  ['p06', '中村 陽子', 'ナカムラ ヨウコ', '管理部'],
+  ['p07', '伊藤 翔', 'イトウ ショウ', '開発部'],
+  ['p08', '佐藤 健太', 'サトウ ケンタ', '開発部'],
+  ['p09', '佐藤 美穂', 'サトウ ミホ', '営業部'],
+  ['p10', '小林 直樹', 'コバヤシ ナオキ', '人事総務部'],
 ];
+const PEOPLE: VoucherPerson[] = SAMPLE_PEOPLE.map(([id, name, , dept]) => ({ id, name, dept }));
+
+/** 見本の社員のかな（社員番号 → かな） */
+export const DEMO_READINGS: ReadonlyMap<string, string> = new Map(SAMPLE_PEOPLE.map(([id, , kana]) => [id, kana]));
 const byId = (id: string) => PEOPLE.find((p) => p.id === id)!;
 
 /** 自分の申請の承認者（第１承認者は選び直せる。最終承認者は決まっている） */
@@ -302,9 +304,9 @@ export function demoPendingCount(): number {
   return current().pending.length;
 }
 
-/** 社員を名前・部署の語で探す（自分は出さない） */
-export function demoSearchPeople(text: string): VoucherPerson[] {
-  return PEOPLE.filter((p) => matchesWords([p.name, p.dept], text));
+/** 選べる見本の社員（自分は入っていない） */
+export function demoPeople(): readonly VoucherPerson[] {
+  return PEOPLE;
 }
 
 /** 申請の入力に入れておく承認者（L-Connec+ の承認の経路の見本。第１承認者は選び直せる） */
@@ -319,11 +321,16 @@ export function demoApprovers(): Approver[] {
 export function demoGive(draft: TransferDraft, lots: readonly VoucherLot[]) {
   const s = current();
   const at = now();
+  // 先に全部の束が足りるかを確かめる（途中の相手で足りなくなって、前の相手の分だけ引いたままにしない）
+  lots.forEach((shown, i) => {
+    const want = draft.recipients.reduce((sum, r) => sum + Math.max(r.amounts[i] ?? 0, 0), 0);
+    const lot = s.lots.find((l) => l.expire === shown.expire);
+    if (want > 0 && (!lot || lot.amount < want)) throw new Error(`有効期限 ${shown.expire} の金券が足りません。`);
+  });
   for (const r of draft.recipients) {
     r.amounts.forEach((amount, i) => {
       if (amount <= 0) return;
-      const lot = s.lots.find((l) => l.expire === lots[i].expire);
-      if (!lot || lot.amount < amount) throw new Error(`有効期限 ${lots[i].expire} の金券が足りません。`);
+      const lot = s.lots.find((l) => l.expire === lots[i].expire)!;
       lot.amount -= amount;
       const t: VoucherTransfer = { id: newId('t'), direction: 'give', amount, from: DEMO_VOUCHER_ME, to: r.person, expire: lot.expire, at, message: draft.message.trim() };
       s.transfers.set(t.id, t);
@@ -335,13 +342,14 @@ export function demoGive(draft: TransferDraft, lots: readonly VoucherLot[]) {
 /** 金券精算申請（自分の金券から使う分は、有効期限の早い束から引く） */
 export function demoSubmitApply(draft: ApplyDraft) {
   const s = current();
-  let own = (draft.amount ?? 0) - distributionTotal(draft);
+  let own = Math.max((draft.amount ?? 0) - distributionTotal(draft), 0);
+  // 先に足りるかを確かめる（足りないのに束から引いたままにしない）
+  if (own > s.lots.reduce((sum, lot) => sum + lot.amount, 0)) throw new Error('所有金券が足りません。');
   for (const lot of [...s.lots].sort((a, b) => a.expire.localeCompare(b.expire))) {
     const used = Math.min(lot.amount, own);
     lot.amount -= used;
     own -= used;
   }
-  if (own > 0) throw new Error('所有金券が足りません。');
   const a = apply({
     status: draft.distributions.length > 0 ? '配分者確認待ち' : '第１承認待ち',
     applicant: DEMO_VOUCHER_ME,
@@ -378,6 +386,11 @@ export function demoJudge(id: string, judgment: Judgment, comment: string) {
   );
   s.pending = s.pending.filter((x) => x !== id);
   s.decided = [id, ...s.decided];
+}
+
+/** 選んだ写真を、この端末の中だけの領収書にする（審査用のデモ。L-Connec+ の置き場へは送らない） */
+export function demoPhotoReceipt(uri: string): Receipt {
+  return { kind: 'file', id: newId('photo'), pdf: false, local: uri };
 }
 
 /** 見本の領収書を 1 枚つくる（審査用のデモで、申請の入力の「追加」を押したとき。写真は選ばない） */

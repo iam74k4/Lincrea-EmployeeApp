@@ -4,20 +4,31 @@
 // 通信は試験用の置き換え（返事を順に返す）。中身は作り物。
 import { approvalsOf, applyOf, historyOf, lotsOf, meOf, transferOf } from '../server/lconnect/vouchers';
 
-type Reply = { status: number; body: string };
+/** status 0: 待ちきれない（TimeoutError）、-1: 通信が切れた（NetworkError）。bodyLost: 返事の頭のあと、本文の途中で切れた */
+type Reply = { status: number; body: string; bodyLost?: boolean };
 const mockReplies: Reply[] = [];
 const mockCalls: { url: string; init: { method?: string; headers?: Record<string, string>; body?: string; credentials?: string } }[] = [];
 const mockKeychain = new Map<string, string>();
 
 jest.mock('../server/http', () => {
-  class TimeoutError extends Error {}
+  class NetworkError extends Error {}
+  class TimeoutError extends NetworkError {}
   return {
+    NetworkError,
     TimeoutError,
     serverFetch: jest.fn(async (url: string, init: never) => {
       mockCalls.push({ url, init });
       const r = mockReplies.shift() ?? { status: 500, body: '' };
       if (r.status === 0) throw new TimeoutError('timeout');
-      return { status: r.status, ok: r.status >= 200 && r.status < 300, text: async () => r.body };
+      if (r.status === -1) throw new NetworkError('lost');
+      return {
+        status: r.status,
+        ok: r.status >= 200 && r.status < 300,
+        text: async () => {
+          if (r.bodyLost) throw new NetworkError('lost');
+          return r.body;
+        },
+      };
     }),
     textWithin: (res: { text(): Promise<string> }) => res.text(),
   };
@@ -109,6 +120,12 @@ describe('サインインの画面', () => {
     expect(isSignInFrame('https://aadcdn.msauth.net/x')).toBe(true);
     expect(isCallback('https://l-connectus.cloud.lincrea.co.jp/idpcallback?code=a&state=b')).toBe(true);
     expect(isCallback('https://l-connectus.cloud.lincrea.co.jp/idpcallbackx')).toBe(false);
+  });
+
+  it('% の書き方が崩れた URL でも投げない（WebView の移り先ごとに読む）。読めない名前は飛ばし、読めない値は空', () => {
+    const { queryOf, withEmailHint } = freshClient();
+    expect(queryOf('https://login.microsoftonline.com/t/saml2?a%ZZ=1&SAMLRequest=abc&b=%E0%A4%A')).toEqual({ SAMLRequest: 'abc', b: '' });
+    expect(() => withEmailHint('https://login.microsoftonline.com/t/saml2?%=1&SAMLRequest=abc', 'taro@example.com')).not.toThrow();
   });
 });
 
@@ -222,6 +239,78 @@ describe('書き込み', () => {
     reply(504, { message: 'Endpoint request timed out' });
     await expect(client.sendJson('POST', '/money-ticket/apply', {})).rejects.toBeInstanceOf(client.LConnectUnsureError);
     expect(mockCalls.filter((c) => c.url.endsWith('/money-ticket/apply'))).toHaveLength(2);
+  });
+
+  it('送り始めてから通信が切れたら、届いたかもしれないので「確かめられなかった」（「再度お試し」にしない）', async () => {
+    const client = await signedIn();
+    reply(-1);
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    expect(mockCalls.filter((c) => c.url.endsWith('/money-ticket/transfer'))).toHaveLength(1);
+  });
+
+  it('受け付けた返事（2xx）の本文の途中で切れたら、書けたことにする。断られた返事なら、決まりの文', async () => {
+    const client = await signedIn();
+    mockReplies.push({ status: 200, body: '', bodyLost: true });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).resolves.toBeNull();
+    mockReplies.push({ status: 400, body: '', bodyLost: true });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: 'L-Connec+ で処理できませんでした。しばらくしてから再度お試しください。', status: 400 });
+  });
+
+  it('トークンを替えるところで待ちきれなかったときは、まだ何も送っていないので「確かめられなかった」にしない', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const client = freshClient();
+    reply(0);
+    const sending = client.sendJson('POST', '/money-ticket/apply', {});
+    await expect(sending).rejects.not.toBeInstanceOf(client.LConnectUnsureError);
+    expect(mockCalls.filter((c) => c.url.endsWith('/money-ticket/apply'))).toHaveLength(0);
+  });
+});
+
+describe('領収書の置き場の鍵', () => {
+  /** モジュールの中の控えをまっさらにして、置き場（と、その中で使うサインイン）を読み込む */
+  function freshReceipts(): typeof import('../server/lconnect/receipts') {
+    let mod!: typeof import('../server/lconnect/receipts');
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      mod = require('../server/lconnect/receipts');
+    });
+    return mod;
+  }
+  const target = (c: (typeof mockCalls)[number]) => c.init.headers?.['X-Amz-Target'] ?? c.url;
+  const credentials = () => ({ Credentials: { AccessKeyId: 'AK', SecretKey: 'SK', SessionToken: 'ST', Expiration: Date.now() / 1000 + 3600 } });
+
+  it('同時に頼まれても、ID プールに頼むのは 1 回。もらった鍵は、切れる前まで使う', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const receipts = freshReceipts();
+    reply(200, tokens('id-1'));
+    reply(200, { IdentityId: 'ap-northeast-1:abc' });
+    reply(200, credentials());
+    const now = Date.now();
+    const [a, b, c] = await Promise.all([receipts.awsKeys(now), receipts.awsKeys(now), receipts.awsKeys(now)]);
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    expect(mockCalls.map(target)).toEqual([
+      'https://prd-lincrea-portal-domain.auth.ap-northeast-1.amazoncognito.com/oauth2/token',
+      'AWSCognitoIdentityService.GetId',
+      'AWSCognitoIdentityService.GetCredentialsForIdentity',
+    ]);
+    expect(await receipts.awsKeys(now)).toBe(a);
+    expect(mockCalls).toHaveLength(3);
+  });
+
+  it('もらっている途中で忘れたら（サインインし直した・ログアウトした）、その鍵は覚えない', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const receipts = freshReceipts();
+    reply(200, tokens('id-1'));
+    reply(200, { IdentityId: 'ap-northeast-1:abc' });
+    reply(200, credentials());
+    const asked = receipts.awsKeys(Date.now());
+    receipts.forgetAwsKeys();
+    await asked;
+    reply(200, { IdentityId: 'ap-northeast-1:def' });
+    reply(200, credentials());
+    await receipts.awsKeys(Date.now());
+    expect(mockCalls.map(target).filter((t) => t === 'AWSCognitoIdentityService.GetId')).toHaveLength(2);
   });
 });
 

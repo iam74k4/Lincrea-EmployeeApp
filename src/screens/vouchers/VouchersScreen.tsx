@@ -1,5 +1,5 @@
 // 金券（L-Connec+）の最初の画面: 所有金券（有効期限ごと）・金券をわたす／精算申請・判定待ちの件数・履歴。
-// 履歴の申請・受け渡しは、選ぶと詳細を開く。金券をわたす・精算申請は、まだ見本（審査用のデモ）だけ（canWriteVouchers）。
+// 履歴の申請・受け渡しは、選ぶと詳細を開く。金券をわたす・精算申請は L-Connec+ に送る（審査用のデモは見本だけを変える）。
 import { router } from 'expo-router';
 import { useCallback } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

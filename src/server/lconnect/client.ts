@@ -17,7 +17,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { LCONNECT_API_URL, LCONNECT_AUTH_URL, LCONNECT_CLIENT_ID, LCONNECT_IDP, LCONNECT_URL } from '../../core/config';
-import { serverFetch, textWithin, TimeoutError } from '../http';
+import { NetworkError, serverFetch, textWithin } from '../http';
 import { hostOf, isMicrosoftSignInFrame, isMicrosoftSignInPage, withLoginHint } from '../microsoftSignIn';
 
 /** L-Connec+ にサインインしていない（更新用のトークンがない・切れた）。画面はサインインのシートを出す */
@@ -92,15 +92,19 @@ export function queryOf(url: string): Record<string, string> {
   const at = url.indexOf('?');
   if (at < 0) return {};
   const out: Record<string, string> = {};
+  const decoded = (text: string): string | null => {
+    try {
+      return decodeURIComponent(text.replace(/\+/g, ' '));
+    } catch {
+      return null; // % の書き方が崩れている
+    }
+  };
   for (const part of url.slice(at + 1).split('#')[0].split('&')) {
     const eq = part.indexOf('=');
-    const key = decodeURIComponent((eq < 0 ? part : part.slice(0, eq)).replace(/\+/g, ' '));
+    // 名前が読めない組は飛ばす（WebView の移り先ごとに呼ぶので、投げない）
+    const key = decoded(eq < 0 ? part : part.slice(0, eq));
     if (!key || key in out) continue;
-    try {
-      out[key] = decodeURIComponent((eq < 0 ? '' : part.slice(eq + 1)).replace(/\+/g, ' '));
-    } catch {
-      out[key] = '';
-    }
+    out[key] = decoded(eq < 0 ? '' : part.slice(eq + 1)) ?? '';
   }
   return out;
 }
@@ -372,29 +376,40 @@ function refusalOf(text: string, status: number): LConnectError {
 /**
  * API に書く（POST・PUT LCONNECT_API_URL<path>、本文は JSON）。ID トークンを付け、切れていたら（401）一度だけ替えて送り直す
  * （401 は API Gateway が手前で断ったもので、L-Connec+ はまだ何もしていない）。L-Connec+ が断ったときは、その文で投げる。
- * 返事を待ちきれなかったとき（アプリか API Gateway が）は、受け付けたか分からないので、送り直さずに LConnectUnsureError を投げる
+ * 書き込みを送り始めてから返事の頭が届くまでに通信が止まったとき（待ちきれない・切れた。アプリか API Gateway が）は、
+ * 受け付けたか分からないので、送り直さずに LConnectUnsureError を投げる。トークンを替えるところで止まったときは、
+ * まだ何も送っていないので、ふつうの通信の失敗のまま
  */
 export async function sendJson<T>(method: 'POST' | 'PUT', path: string, body: unknown): Promise<T | null> {
   const url = `${LCONNECT_API_URL}${path}`;
   const payload = JSON.stringify(body);
-  const send = (token: string) =>
-    serverFetch(url, { method, credentials: 'omit', headers: { Authorization: token, Accept: 'application/json', 'Content-Type': 'application/json' }, body: payload }, 30_000);
-  try {
-    let res = await send(await currentIdToken());
-    if (res.status === 401) {
-      idToken = null;
-      res = await send(await renew());
-      if (res.status === 401) throw new LConnectSignInRequiredError();
+  const send = async (token: string) => {
+    try {
+      return await serverFetch(url, { method, credentials: 'omit', headers: { Authorization: token, Accept: 'application/json', 'Content-Type': 'application/json' }, body: payload }, 30_000);
+    } catch (e) {
+      // 送ったあとで切れたのか、つながらなかったのかは見分けられない。お金が動くので、届いたかもしれないとして扱う
+      if (e instanceof NetworkError) throw new LConnectUnsureError();
+      throw e;
     }
-    const text = await textWithin(res);
-    // 504 は API Gateway が L-Connec+ の返事を待ちきれなかったもので、L-Connec+ は受け付けたかもしれない
-    if (res.status === 504) throw new LConnectUnsureError();
-    if (!res.ok) throw refusalOf(text, res.status);
-    return text.trim() ? jsonOf<T>(text) : null;
-  } catch (e) {
-    if (e instanceof TimeoutError) throw new LConnectUnsureError();
-    throw e;
+  };
+  let res = await send(await currentIdToken());
+  if (res.status === 401) {
+    idToken = null;
+    res = await send(await renew());
+    if (res.status === 401) throw new LConnectSignInRequiredError();
   }
+  // 504 は API Gateway が L-Connec+ の返事を待ちきれなかったもので、L-Connec+ は受け付けたかもしれない
+  if (res.status === 504) throw new LConnectUnsureError();
+  let text: string;
+  try {
+    text = await textWithin(res);
+  } catch {
+    // 返事の頭（状態の番号）は届いた。受け付けたなら書けている（本文は読めなくてよい）。断られたなら、決まりの文
+    if (res.ok) return null;
+    throw new LConnectError(undefined, res.status);
+  }
+  if (!res.ok) throw refusalOf(text, res.status);
+  return text.trim() ? jsonOf<T>(text) : null;
 }
 
 /** 一時的な AWS の鍵を ID プールでもらうための ID トークン（切れていれば替える。領収書の置き場を読み書きするとき） */

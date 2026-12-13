@@ -8,8 +8,8 @@ export function tidyText(text: string): string {
     .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
 }
 
-/** 比べるための字（全角の英数と空白は半角に、半角カナは全角に、英字は小文字に、ひらがなはカタカナに） */
-function foldText(text: string): string {
+/** 比べる・並べるための字（全角の英数と空白は半角に、半角カナは全角に、英字は小文字に、ひらがなはカタカナに） */
+export function foldText(text: string): string {
   // ひらがなはカタカナにそろえる（日本語のキーボードは確定するまでひらがななので、「てすと」の時点で「テスト」に当てる）
   return text
     .normalize('NFKC')
