@@ -72,7 +72,8 @@ function RoomDay({ room, siteName, rules, initialDate, change }: { room: Room; s
 
   return (
     <View onLayout={below.onLayout} style={[styles.fill, { backgroundColor: c.background, paddingTop: below.paddingTop }]}>
-      <Stack.Screen options={{ title: `${siteName} ${room.name}` }} />
+      {/* 時間割の枠を動かす指を、画面のどこからでも右になぞって戻る操作（iOS 26 から）に取られないよう、戻るのは左の端からだけ（空き状況と同じ） */}
+      <Stack.Screen options={{ title: `${siteName} ${room.name}`, fullScreenGestureEnabled: false }} />
       <View style={styles.top}>
         <RoomsNote />
         {viewOnly ? <Note text="この会議室は閲覧のみのため、予約できません。" /> : null}

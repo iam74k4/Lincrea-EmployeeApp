@@ -33,3 +33,33 @@ export function blockBox(span: { start: number; end: number }, rules: RoomRules)
   if (end <= start) return null;
   return { top: yOf(start, rules), height: (end - start) * PX };
 }
+
+/** 枠を横に動かすとき、隣の列に替わるには、指がその列にどれだけ入っていなければならないか（縦に動かすつもりの指のぶれで、会議室が替わらないように） */
+export const COLUMN_HYSTERESIS = 12;
+
+/**
+ * 枠を動かしている指の位置（地の左からの x）→ 枠を置く列。いまの列 current から替わるのは、指が新しい列に COLUMN_HYSTERESIS 以上入ったときだけ
+ * （まだ入りきっていなければ、その手前の列。速く動かして列を飛ばしても、通り過ぎた列には置く）。地の左右の外は、端の列
+ */
+export function columnAt(x: number, current: number, columnWidth: number, count: number): number {
+  const raw = Math.min(Math.max(Math.floor(x / columnWidth), 0), count - 1);
+  if (raw > current) return x - raw * columnWidth >= COLUMN_HYSTERESIS ? raw : raw - 1;
+  if (raw < current) return (raw + 1) * columnWidth - x >= COLUMN_HYSTERESIS ? raw : raw + 1;
+  return current;
+}
+
+/** 枠を動かしている指が、見えている時間割の左右の端からこの幅に入ると、横に送る */
+export const EDGE_ZONE = 36;
+/** 横に送る 1 コマ（1/60 秒）の幅: 端に入ったばかりのときと、端いっぱいのとき */
+const EDGE_SPEED = { min: 2, max: 8 };
+
+/**
+ * 枠を動かしている指の位置（見えている時間割の左からの x。幅 viewWidth）→ 横に 1 コマで送る幅（左はマイナス。送らないときは 0）。
+ * 端に近いほど速い。offset は、いまの横の位置、max は送れる上限（会議室が見えている幅に収まるときは 0）
+ */
+export function edgeScroll(x: number, viewWidth: number, offset: number, max: number): number {
+  const speed = (depth: number) => Math.round(EDGE_SPEED.min + (EDGE_SPEED.max - EDGE_SPEED.min) * Math.min(Math.max(depth, 0), 1));
+  if (x < EDGE_ZONE && offset > 0) return -Math.min(offset, speed((EDGE_ZONE - x) / EDGE_ZONE));
+  if (x > viewWidth - EDGE_ZONE && offset < max) return Math.min(max - offset, speed((x - (viewWidth - EDGE_ZONE)) / EDGE_ZONE));
+  return 0;
+}

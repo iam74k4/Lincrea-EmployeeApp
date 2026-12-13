@@ -1,7 +1,7 @@
-// 時間割の寸法と、指の位置から会議室の列・時刻を出す計算（src/screens/rooms/gridGeometry.ts）。
+// 時間割の寸法と、指の位置から会議室の列・時刻を出す計算、枠を横に動かすときの列と横の送り（src/screens/rooms/gridGeometry.ts）。
 import { DEMO_ROOM_RULES } from '../demo/demoRooms';
 import { spanAt } from '../rooms/roomRules';
-import { blockBox, gridHeight, HOUR, PAD, pointAt, PX, yOf } from '../screens/rooms/gridGeometry';
+import { blockBox, COLUMN_HYSTERESIS, columnAt, EDGE_ZONE, edgeScroll, gridHeight, HOUR, PAD, pointAt, PX, yOf } from '../screens/rooms/gridGeometry';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -44,5 +44,63 @@ describe('指の位置 → 会議室の列と時刻', () => {
     expect(spanAt(at.minute, list as never, rules, null)).toEqual({ start: 9 * 60, end: 10 * 60 });
     // 予約の上（10:30）は選ばない
     expect(spanAt(pointAt(20, yOf(10 * 60 + 30, rules), columnWidth, rules).minute, list as never, rules, null)).toBeNull();
+  });
+});
+
+describe('枠を横に動かす（会議室をまたぐ）', () => {
+  const w = 90;
+  const H = COLUMN_HYSTERESIS;
+
+  test('同じ列の中で動かしても、列は替わらない', () => {
+    expect(columnAt(5, 0, w, 6)).toBe(0);
+    expect(columnAt(w - 1, 0, w, 6)).toBe(0);
+  });
+
+  test('隣の列には、指がその列に COLUMN_HYSTERESIS 以上入ってから替わる（縦に動かすつもりのぶれでは替わらない）', () => {
+    expect(columnAt(w + H - 1, 0, w, 6)).toBe(0);
+    expect(columnAt(w + H, 0, w, 6)).toBe(1);
+    // 左へ戻るときも同じ
+    expect(columnAt(w - H + 1, 1, w, 6)).toBe(1);
+    expect(columnAt(w - H, 1, w, 6)).toBe(0);
+  });
+
+  test('速く動かして列を飛ばしても、通り過ぎた列には置く（入りきっていない列の手前）', () => {
+    expect(columnAt(3 * w + 2, 0, w, 6)).toBe(2);
+    expect(columnAt(3 * w + H, 0, w, 6)).toBe(3);
+    expect(columnAt(2 * w - 2, 5, w, 6)).toBe(2);
+  });
+
+  test('地の左右の外は、端の列', () => {
+    expect(columnAt(-40, 2, w, 6)).toBe(0);
+    expect(columnAt(w * 6 + 40, 2, w, 6)).toBe(5);
+  });
+});
+
+describe('枠を端へ寄せたときの横の送り', () => {
+  const view = 320;
+  const max = 400;
+
+  test('真ん中では送らない', () => {
+    expect(edgeScroll(160, view, 100, max)).toBe(0);
+    expect(edgeScroll(EDGE_ZONE, view, 100, max)).toBe(0);
+    expect(edgeScroll(view - EDGE_ZONE, view, 100, max)).toBe(0);
+  });
+
+  test('右の端では右へ、左の端では左へ。端に近いほど速い', () => {
+    const near = edgeScroll(view - EDGE_ZONE + 2, view, 100, max);
+    const far = edgeScroll(view - 1, view, 100, max);
+    expect(near).toBeGreaterThan(0);
+    expect(far).toBeGreaterThan(near);
+    expect(edgeScroll(2, view, 100, max)).toBeLessThan(0);
+    // 端の外まで指を出しても、速さは上限まで
+    expect(edgeScroll(view + 50, view, 100, max)).toBe(edgeScroll(view, view, 100, max));
+  });
+
+  test('送りきったら止まり、送れる分より多くは送らない（会議室が見えている幅に収まるときは送らない）', () => {
+    expect(edgeScroll(view - 1, view, max, max)).toBe(0);
+    expect(edgeScroll(1, view, 0, max)).toBe(0);
+    expect(edgeScroll(view - 1, view, max - 1, max)).toBe(1);
+    expect(edgeScroll(1, view, 1, max)).toBe(-1);
+    expect(edgeScroll(view - 1, view, 0, 0)).toBe(0);
   });
 });

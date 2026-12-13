@@ -37,11 +37,15 @@ export function RoomsTabs({ tab, onTab }: { tab: RoomsTab; onTab: (tab: RoomsTab
   const windowHeight = useWindowDimensions().height;
   return (
     <BottomBarSpace.Provider value={barSpace}>
-      {/* タブの板の上では、なぞって戻らない（板をなぞってタブを切り替える。勤怠と同じ） */}
+      {/* タブの板の上では、なぞって戻らない（板をなぞってタブを切り替える。勤怠と同じ）。
+          空き状況では、画面のどこからでも右になぞって戻る操作（iOS 26 から）をやめ、左の端からだけにする: 時間割の枠を
+          長押しして右の会議室へ動かすと、戻る操作が指を取ってしまう（戻る操作を受けるかは指が触れたときに決まるので、
+          動かし始めてから止めても間に合わない）。予約一覧は、どこからでも戻れるまま */}
       <Stack.Screen
         options={{
           title: TITLES[tab],
           gestureResponseDistance: { bottom: windowHeight - barSpace },
+          fullScreenGestureEnabled: tab === 'free' ? false : undefined,
         }}
       />
       <View style={styles.fill}>

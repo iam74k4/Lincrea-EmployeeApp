@@ -2,8 +2,12 @@
 // 会議室ごとに列を並べ（4 室より多いときは横に送る。上の会議室の名前の帯も一緒に動く）、予約を箱で出す（自分の予約は差し色）。
 // 空いている所をタップすると、その時刻（30 分に切り下げ）から 1 時間（次の予約まで）の枠が出る。長押しでも出て、指を離さずに動かすと、枠ごと動く。
 // 枠が出たら、上下のつまみで始まり・終わりを変え、枠を長押しして全体を動かせる（刻みごと。つまみは隣の予約の所で止まる。全体を予約に重ねると赤）。
-// つまみは枠の上下の真ん中に置き、押せる範囲は枠の幅いっぱい・高さ 44pt。動かしているあいだは、左の時刻の欄と枠の横に、いまの時刻を大きく出す。
-// 下の帯（SelectionBar）でも、長さ（30 分〜2 時間）と、刻みごとのずらしを選べる（重なる長さ・ずらしは押せない）。
+// 枠ごと動かすときは、横にもなぞれて、指の下の会議室の列へ移る（列が替わるのは、指が隣の列に少し入ってから。縦に動かすつもりのぶれでは替わらない）。
+// 持ち上げた枠は少し大きく影を付け、元の位置に点線を残し、上の会議室の名前の帯で移る先を光らせる。見えている端に寄せると、横に送る。
+// 見るだけの会議室の列に入ると、枠を灰色の点線にし（selection は、最後に置けた所のまま）、離すとそこへ戻す。
+// つまみは枠の上下の真ん中に置き、押せる範囲は枠の幅いっぱい・高さ 44pt。動かしているあいだは、左の時刻の欄と枠の横に、いまの時刻を大きく出す
+// （会議室を並べた時間割で枠ごと動かすときは、枠の上に、移る先の会議室の名前と時間）。
+// 下の帯（SelectionBar）でも、長さ（30 分〜2 時間）と、刻みごとのずらしを選べる（重なる長さ・ずらしは押せない）。会議室が 2 つ以上なら、会議室も選び直せる。
 // 枠を押すか、下の帯の「予約する」で onBook（画面が予約のシートを開く）。予約の上・過ぎた時間を押すと、枠を消す。
 // 予約を時間割の上で変えているとき（changing）は、画面がその予約を reservations から外して枠にする（下の帯は「変更する」。タップ・長押しで枠を出し直しても、長さは枠のまま）。
 // 枠を出したり変えたりして、枠が下の帯に隠れるときは、見える所まで時間割を送る（指で動かしているあいだは送らない）。
@@ -17,7 +21,7 @@
 // 文字を大きくする設定は、MAX_FONT_SCALE 倍まで（箱の高さが決まっているので、それより大きくすると字が切れる）。
 // 依存を足さずに、React Native の Responder・PanResponder で書く（swipe.tsx と同じ）。指で枠を動かしているあいだは、縦・横のスクロールを止める。
 import * as Haptics from 'expo-haptics';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -31,6 +35,8 @@ import {
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type PanResponderInstance,
   type ScrollViewInstance,
 } from 'react-native';
@@ -39,12 +45,13 @@ import { useColors } from '../../core/theme';
 import type { Reservation, Room, RoomRules } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
 import { freeSpans, hm, isBookable, lengthChoices, lengthText, nudgeSpan, overlaps, rangeText, shiftSpan, spanAt, tapSpanAt } from '../../rooms/roomRules';
-import { blockBox, gridHeight, PAD, pointAt, PX, yOf } from './gridGeometry';
+import { blockBox, columnAt, edgeScroll, gridHeight, PAD, pointAt, PX, yOf } from './gridGeometry';
 import { shortDay } from './roomParts';
 
-/** 時間割の上に出す説明（枠を選んでいるときは、つまみ・下のボタンと移動の説明） */
-export function gridHint(selected: boolean): string {
-  return selected ? 'つまみ・下のボタンで時間を変更、長押しで枠を移動できます。' : '空いている時間をタップすると、予約する時間を選択できます。';
+/** 時間割の上に出す説明（枠を選んでいるときは、つまみ・下のボタンと移動の説明。manyRooms は、会議室を並べた時間割か） */
+export function gridHint(selected: boolean, manyRooms = false): string {
+  if (!selected) return '空いている時間をタップすると、予約する時間を選択できます。';
+  return manyRooms ? 'つまみ・下のボタンで時間を変更、長押しで枠を別の時間・会議室へ移動できます。' : 'つまみ・下のボタンで時間を変更、長押しで枠を移動できます。';
 }
 
 /** 選んだ時間（会議室と、始まり・終わりの分） */
@@ -53,6 +60,13 @@ export type GridSelection = { roomId: string; start: number; end: number };
 type Span = { start: number; end: number };
 /** 指で動かしているもの（始まりのつまみ・終わりのつまみ・枠ごと） */
 type Edge = 'start' | 'end' | 'move';
+/**
+ * 指で動かしているあいだ、時間割に出すもの: 動かしているものと、枠を持ち上げる前の所（空いている所の長押しで出した枠は null）、
+ * 動かし始めたときの縦の位置（動かしているあいだは縦に送らないので、時刻の札の置き場を決めるのに使う）
+ */
+type DragView = { edge: Edge; from: GridSelection | null; top: number };
+/** 見るだけの会議室の列に入った枠（列の番号と時間。selection は、最後に置けた所のまま） */
+type Blocked = { column: number; start: number; end: number };
 
 /** 左の時刻の幅 */
 const GUTTER = 48;
@@ -75,8 +89,12 @@ const MAX_FONT_SCALE = 1.3;
 const BLOCK_TITLE = { size: 12, line: 15 };
 const BLOCK_SUB = { size: 11, line: 14 };
 
+/** 枠を持ち上げてから、横にこれだけ動かすまでは、端に寄せても横に送らない（端の近くの列の枠を持ち上げただけで、送り始めないように） */
+const EDGE_ARM = 16;
+
 const tick = () => void Haptics.selectionAsync().catch(() => undefined);
 const thump = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+const warn = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
 
 type GridProps = {
   rooms: readonly Room[];
@@ -85,6 +103,10 @@ type GridProps = {
   now: number | null;
   bookable: boolean;
   columnWidth: number;
+  /** 見えている時間割の幅（左の時刻の欄を除く） */
+  viewWidth: number;
+  /** 横に送る（指で枠を動かしているあいだは、スクロールを止めているので、ここで送る） */
+  scrollTo: (x: number) => void;
   selection: GridSelection | null;
   /** タップ・長押しで出す枠の長さ（分） */
   tapLength: number;
@@ -93,27 +115,73 @@ type GridProps = {
   onOpen: (r: Reservation) => void;
 };
 
+/** 時間割の側でする、指の動きの結果（描き直すための状態） */
+type GridHost = {
+  setDrag: (d: DragView | null) => void;
+  setBlocked: (b: Blocked | null) => void;
+};
+
 /** 指の動き（手の動きの間に描き直さないよう、useState に入れたこのクラスに持つ。描くたびの値は update で受け取る） */
 class GridGesture {
   private props: GridProps | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private down = { x: 0, y: 0, pageX: 0, pageY: 0 };
-  /** いまの指の縦の位置と、枠を動かし始めた所（長押しになるまでに動いた分は、枠を動かさない） */
+  /** いまの指の位置と、枠を動かし始めた所（長押しになるまでに動いた分は、枠を動かさない） */
+  private lastX = 0;
   private lastY = 0;
+  private anchorX = 0;
   private anchorY = 0;
-  private drag: { roomId: string; origin: Span; edge: Edge; list: Reservation[] } | null = null;
+  /**
+   * 動かしている枠: 会議室と、動かし始めの時間、動かしているもの、その会議室の予約、いまの列、
+   * 最後に置けた所（見るだけの会議室の列に入ったら、離すとここへ戻す）、見るだけの列に入っているか、端で横に送ってよいか
+   */
+  private drag: {
+    roomId: string;
+    origin: Span;
+    edge: Edge;
+    list: Reservation[];
+    column: number;
+    lastValid: GridSelection;
+    blocked: boolean;
+    armed: boolean;
+  } | null = null;
   private current: Span | null = null;
+  /** 見えている時間割の左端（画面の左から）と、いまの横・縦の位置 */
+  private viewLeft = 0;
+  private offset = 0;
+  private offsetY = 0;
+  /** 端で横に送るコマ */
+  private frame: number | null = null;
   readonly start: PanResponderInstance;
   readonly end: PanResponderInstance;
 
-  /** setDragging: 指で枠を動かしているあいだ、動かしているもの（縦・横のスクロールを止め、時刻を大きく出す）。離したら null */
-  constructor(private readonly setDragging: (edge: Edge | null) => void) {
+  constructor(private readonly host: GridHost) {
     this.start = this.handle('start');
     this.end = this.handle('end');
   }
 
   update(props: GridProps) {
     this.props = props;
+  }
+
+  /** 見えている時間割の左端（画面の左から。時間割の画面を開いたとき・指で触れたときに測る） */
+  measured(left: number) {
+    this.viewLeft = left;
+  }
+
+  /** 横に送られた（指で枠を動かしているあいだは、自分で送った位置を使う。届くのが遅れた位置で戻さない） */
+  scrolled(x: number) {
+    if (!this.drag) this.offset = x;
+  }
+
+  /** 縦に送られた */
+  scrolledY(y: number) {
+    this.offsetY = y;
+  }
+
+  /** いまの横の位置 */
+  scrollX(): number {
+    return this.offset;
   }
 
   /** 読み上げの空き時間・枠から、新規予約を開く */
@@ -142,9 +210,10 @@ class GridGesture {
     },
   );
 
-  /** 時間割を閉じたとき: 長押しの待ちと、動かしている途中の枠を片付ける（閉じた画面に、あとから枠を出さない） */
+  /** 時間割を閉じたとき: 長押しの待ちと、動かしている途中の枠・横の送りを片付ける（閉じた画面に、あとから枠を出さない） */
   dispose() {
     this.cancelTimer();
+    this.stopScroll();
     this.drag = null;
     this.props = null;
   }
@@ -160,6 +229,7 @@ class GridGesture {
       onResponderGrant: (e: GestureResponderEvent) => {
         const { locationX, locationY, pageX, pageY } = e.nativeEvent;
         this.down = { x: locationX, y: locationY, pageX, pageY };
+        this.lastX = pageX;
         this.lastY = pageY;
         this.cancelTimer();
         this.timer = setTimeout(() => {
@@ -169,9 +239,13 @@ class GridGesture {
       },
       onResponderMove: (e: GestureResponderEvent) => {
         const { pageX, pageY } = e.nativeEvent;
+        this.lastX = pageX;
         this.lastY = pageY;
         if (this.timer && (Math.abs(pageX - this.down.pageX) > SLOP || Math.abs(pageY - this.down.pageY) > SLOP)) this.cancelTimer();
-        if (this.drag) this.dragTo(pageY - this.anchorY);
+        if (this.drag) {
+          this.moveTo();
+          this.autoScroll();
+        }
       },
       onResponderRelease: () => {
         const tapped = this.timer !== null;
@@ -216,24 +290,86 @@ class GridGesture {
     const span = spanAt(at.minute, list, p.rules, p.now, p.tapLength);
     if (!span) return;
     thump();
-    this.drag = { roomId: room.id, origin: span, edge: 'move', list };
-    this.current = span;
-    this.anchorY = this.lastY;
+    this.lift({ roomId: room.id, ...span }, at.column, list);
     p.onSelect({ roomId: room.id, ...span });
-    this.setDragging('move');
+    this.host.setDrag({ edge: 'move', from: null, top: this.offsetY });
   }
 
-  /** 選んだ枠を持ち上げる（指を離すまで、なぞった分だけ動かす） */
+  /** 選んだ枠を持ち上げる（指を離すまで、なぞった分だけ動かす。横になぞれば、ほかの会議室へ） */
   private pickUp() {
-    const sel = this.props?.selection;
-    if (!sel) return;
+    const p = this.props;
+    const sel = p?.selection;
+    const column = sel ? p.rooms.findIndex((r) => r.id === sel.roomId) : -1;
+    if (!p || !sel || column < 0) return;
     thump();
-    this.drag = { roomId: sel.roomId, origin: { start: sel.start, end: sel.end }, edge: 'move', list: this.props?.byRoom.get(sel.roomId) ?? [] };
-    this.current = { start: sel.start, end: sel.end };
-    this.anchorY = this.lastY;
-    this.setDragging('move');
+    this.lift(sel, column, p.byRoom.get(sel.roomId) ?? []);
+    this.host.setDrag({ edge: 'move', from: sel, top: this.offsetY });
   }
 
+  /** 枠を持ち上げた: 動かし始めの所を覚える */
+  private lift(sel: GridSelection, column: number, list: Reservation[]) {
+    const span = { start: sel.start, end: sel.end };
+    this.drag = { roomId: sel.roomId, origin: span, edge: 'move', list, column, lastValid: sel, blocked: false, armed: false };
+    this.current = span;
+    this.anchorX = this.lastX;
+    this.anchorY = this.lastY;
+  }
+
+  /** 枠ごと動かす: 縦は時刻（刻みごと）、横は指の下の会議室の列 */
+  private moveTo() {
+    const d = this.drag;
+    const p = this.props;
+    if (!d || !p || d.edge !== 'move') return;
+    const span = shiftSpan(d.origin, 'move', (this.lastY - this.anchorY) / PX, d.list, p.rules, p.now);
+    const column = columnAt(this.lastX - this.viewLeft + this.offset, d.column, p.columnWidth, p.rooms.length);
+    const room = p.rooms[column];
+    if (!room) return;
+    const blocked = !isBookable(room);
+    const same = this.current !== null && span.start === this.current.start && span.end === this.current.end;
+    if (same && column === d.column && blocked === d.blocked) return;
+    d.column = column;
+    d.blocked = blocked;
+    this.current = span;
+    tick();
+    // 見るだけの会議室: 枠は灰色で出すだけ（選んだ時間は、最後に置けた所のまま）
+    if (blocked) {
+      this.host.setBlocked({ column, ...span });
+      return;
+    }
+    this.host.setBlocked(null);
+    d.roomId = room.id;
+    d.list = p.byRoom.get(room.id) ?? [];
+    d.lastValid = { roomId: room.id, ...span };
+    p.onSelect(d.lastValid);
+  }
+
+  /** 枠を動かしている指が見えている端に寄ったら、横に送り続ける（離れる・送りきる・離すまで） */
+  private autoScroll() {
+    const d = this.drag;
+    if (!d || d.edge !== 'move') return;
+    if (!d.armed && Math.abs(this.lastX - this.anchorX) >= EDGE_ARM) d.armed = true;
+    if (!d.armed || this.frame !== null) return;
+    const step = () => {
+      this.frame = null;
+      const p = this.props;
+      if (!this.drag || !p) return;
+      const max = Math.max(0, p.columnWidth * p.rooms.length - p.viewWidth);
+      const dx = edgeScroll(this.lastX - this.viewLeft, p.viewWidth, this.offset, max);
+      if (dx === 0) return;
+      this.offset += dx;
+      p.scrollTo(this.offset);
+      this.moveTo();
+      this.frame = requestAnimationFrame(step);
+    };
+    step();
+  }
+
+  private stopScroll() {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.frame = null;
+  }
+
+  /** 枠の端（つまみ）を動かす */
   private dragTo(dy: number) {
     const d = this.drag;
     const p = this.props;
@@ -245,10 +381,17 @@ class GridGesture {
     p.onSelect({ roomId: d.roomId, ...next });
   }
 
+  /** 指を離した: 見るだけの会議室の列で離したら、最後に置けた所へ戻す（選んだ時間は、もうその所） */
   private endDrag() {
-    if (!this.drag) return;
+    this.stopScroll();
+    const d = this.drag;
+    if (!d) return;
     this.drag = null;
-    this.setDragging(null);
+    if (d.blocked) {
+      warn();
+      this.host.setBlocked(null);
+    }
+    this.host.setDrag(null);
   }
 
   /** 枠の上下のつまみ（触れたらすぐ受け取り、スクロールを止める） */
@@ -257,11 +400,14 @@ class GridGesture {
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
-        const sel = this.props?.selection;
-        if (!sel) return;
-        this.drag = { roomId: sel.roomId, origin: { start: sel.start, end: sel.end }, edge, list: this.props?.byRoom.get(sel.roomId) ?? [] };
-        this.current = { start: sel.start, end: sel.end };
-        this.setDragging(edge);
+        const p = this.props;
+        const sel = p?.selection;
+        if (!p || !sel) return;
+        const span = { start: sel.start, end: sel.end };
+        const column = p.rooms.findIndex((r) => r.id === sel.roomId);
+        this.drag = { roomId: sel.roomId, origin: span, edge, list: p.byRoom.get(sel.roomId) ?? [], column, lastValid: sel, blocked: false, armed: false };
+        this.current = span;
+        this.host.setDrag({ edge, from: null, top: this.offsetY });
       },
       onPanResponderMove: (_, g) => this.dragTo(g.dy),
       onPanResponderRelease: () => this.endDrag(),
@@ -316,15 +462,22 @@ export function DayGrid({
   const c = useColors();
   const { width, fontScale } = useWindowDimensions();
   const scale = Math.min(fontScale, MAX_FONT_SCALE);
-  const [dragEdge, setDragEdge] = useState<Edge | null>(null);
-  const dragging = dragEdge !== null;
-  const [gesture] = useState(() => new GridGesture(setDragEdge));
-  const [scrollX] = useState(() => new Animated.Value(0));
   const horizontal = useRef<ScrollViewInstance>(null);
   const vertical = useRef<ScrollViewInstance>(null);
+  /** 見えている時間割（横に送る所）。指で触れたときに、画面の左からの位置を測る */
+  const viewport = useRef<ComponentRef<typeof View>>(null);
   /** 縦の位置と、見えている高さ（枠が下の帯に隠れたら送るため） */
   const scrollY = useRef(0);
   const viewHeight = useRef(0);
+  /** 指で動かしているもの（と、動かし始めたときの縦の位置。動かしているあいだは縦に送らないので、時刻の札の置き場を決めるのに使う） */
+  const [drag, setDrag] = useState<DragView | null>(null);
+  const [blocked, setBlocked] = useState<Blocked | null>(null);
+  const dragEdge = drag?.edge ?? null;
+  const dragging = drag !== null;
+  const [gesture] = useState(() => new GridGesture({ setDrag, setBlocked }));
+  const [scrollX] = useState(() => new Animated.Value(0));
+  // 画面の左からの位置（下のタブの粒〔tabBar.tsx〕と同じく、指の pageX と比べる）
+  const measureViewport = () => viewport.current?.measureInWindow((left) => gesture.measured(left));
   const canBook = bookable && !loading;
   // 今日は、いまの 1 時間前の所から見せる（はじめに開いたときだけ）
   const [initialY] = useState(() => (now === null ? 0 : Math.max(0, yOf(Math.min(Math.max(now, rules.open), rules.close) - 60, rules) - PAD)));
@@ -348,6 +501,14 @@ export function DayGrid({
   const nowY = now !== null && now >= rules.open && now <= rules.close ? yOf(now, rules) : null;
   const selectedAt = selection ? rooms.findIndex((r) => r.id === selection.roomId) : -1;
   const clash = selection ? (byRoom.get(selection.roomId) ?? []).some((r) => overlaps(r, selection)) : false;
+  // 枠ごと動かしているあいだ: 移る先の列（上の会議室の名前を光らせる）と、持ち上げる前の所（点線で残す。動かしていれば）
+  const moving = dragEdge === 'move';
+  const markAt = !moving ? -1 : blocked ? blocked.column : selectedAt;
+  const mark: NameMark = blocked ? 'blocked' : clash ? 'clash' : 'target';
+  const from = moving ? (drag?.from ?? null) : null;
+  const fromAt = from ? rooms.findIndex((r) => r.id === from.roomId) : -1;
+  const moved = from !== null && fromAt >= 0 && (blocked !== null || from.roomId !== selection?.roomId || from.start !== selection?.start);
+  const fromName = from && fromAt >= 0 && (blocked !== null || from.roomId !== selection?.roomId) ? rooms[fromAt].name : null;
   // 予約を変えているときは、タップ・長押しで枠を出し直しても、長さは枠のまま
   const tapLength = changing && selection ? selection.end - selection.start : 60;
 
@@ -364,9 +525,26 @@ export function DayGrid({
   }, [dragging, selStart, selEnd, bottomSpace, rules]);
 
   useEffect(() => {
-    gesture.update({ rooms, byRoom, rules, now, bookable: canBook, columnWidth, selection, tapLength, onSelect, onBook, onOpen });
+    const scrollTo = (x: number) => horizontal.current?.scrollTo({ x, animated: false });
+    gesture.update({ rooms, byRoom, rules, now, bookable: canBook, columnWidth, viewWidth: available, scrollTo, selection, tapLength, onSelect, onBook, onOpen });
   });
   useEffect(() => () => gesture.dispose(), [gesture]);
+  // はじめに見せる縦の位置（contentOffset で開くと、スクロールの知らせが来ないことがある）
+  useEffect(() => {
+    if (scrollY.current === 0) scrollY.current = initialY;
+    gesture.scrolledY(scrollY.current);
+  }, [gesture, initialY]);
+  // 選んだ会議室が替わり（下の帯で選び直した・端の列をタップした・枠を端へ動かして離した）、列が切れて見えるときは、見える所まで横に送る
+  const selectedRoom = selection?.roomId;
+  useEffect(() => {
+    if (dragging || selectedRoom === undefined) return;
+    const at = rooms.findIndex((r) => r.id === selectedRoom);
+    if (at < 0 || columnWidth * rooms.length <= available) return;
+    const left = at * columnWidth;
+    const x = gesture.scrollX();
+    if (left < x) horizontal.current?.scrollTo({ x: left, animated: true });
+    else if (left + columnWidth > x + available + 0.5) horizontal.current?.scrollTo({ x: left + columnWidth - available, animated: true });
+  }, [dragging, selectedRoom, rooms, columnWidth, available, gesture]);
   // 拠点を変えたら（会議室が替わったら）、横は 1 室目から（縦の時刻の位置は、そのまま）
   const roomKey = rooms.map((r) => r.id).join(',');
   useEffect(() => {
@@ -380,8 +558,8 @@ export function DayGrid({
           <View style={styles.gutter} />
           <View style={styles.namesClip}>
             <Animated.View style={[styles.row, { transform: [{ translateX: Animated.multiply(scrollX, -1) }] }]}>
-              {rooms.map((room) => (
-                <RoomName key={room.id} room={room} width={columnWidth} onPress={onOpenRoom} />
+              {rooms.map((room, i) => (
+                <RoomName key={room.id} room={room} width={columnWidth} onPress={onOpenRoom} mark={i === markAt ? mark : null} />
               ))}
             </Animated.View>
           </View>
@@ -396,6 +574,7 @@ export function DayGrid({
         }}
         onScroll={(e) => {
           scrollY.current = e.nativeEvent.contentOffset.y;
+          gesture.scrolledY(e.nativeEvent.contentOffset.y);
         }}
         scrollEventThrottle={32}
         scrollEnabled={!dragging}
@@ -413,8 +592,13 @@ export function DayGrid({
               </Text>
             ))}
             {nowY !== null ? <View style={[styles.nowDot, { top: nowY - 4, backgroundColor: c.danger }]} /> : null}
-            {selection && dragEdge ? <GutterTime minutes={dragEdge === 'end' ? selection.end : selection.start} rules={rules} /> : null}
+            {blocked ? (
+              <GutterTime minutes={blocked.start} rules={rules} muted />
+            ) : selection && dragEdge ? (
+              <GutterTime minutes={dragEdge === 'end' ? selection.end : selection.start} rules={rules} />
+            ) : null}
           </View>
+          <View ref={viewport} style={styles.fill} onLayout={measureViewport} onTouchStart={measureViewport}>
           <Animated.ScrollView
             ref={horizontal}
             horizontal
@@ -422,7 +606,10 @@ export function DayGrid({
             showsHorizontalScrollIndicator={false}
             alwaysBounceHorizontal={false}
             scrollEventThrottle={16}
-            onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+              useNativeDriver: true,
+              listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => gesture.scrolled(e.nativeEvent.contentOffset.x),
+            })}
           >
             <View style={{ width: columnWidth * rooms.length, height, backgroundColor: c.card }} {...gesture.body}>
               {hours.map((h) => (
@@ -448,6 +635,7 @@ export function DayGrid({
                 <View pointerEvents="none" style={[styles.past, { height: yOf(pastTo, rules), backgroundColor: c.background }]} />
               ) : null}
               {nowY !== null ? <View pointerEvents="none" style={[styles.nowLine, { top: nowY - 1, backgroundColor: c.danger }]} /> : null}
+              {moved && drag?.from ? <Origin from={drag.from} column={fromAt} width={columnWidth} rules={rules} /> : null}
               {selection && selectedAt >= 0 ? (
                 <Draft
                   selection={selection}
@@ -459,9 +647,26 @@ export function DayGrid({
                   gesture={gesture}
                   active={dragEdge}
                   changing={changing}
+                  // 見るだけの会議室の列に入っているあいだは隠す（指を受けている枠なので、外さずに見えなくする）
+                  hidden={blocked !== null}
                 />
               ) : null}
-              {selection && selectedAt >= 0 && dragEdge ? (
+              {blocked ? <BlockedDraft at={blocked} width={columnWidth} rules={rules} scale={scale} /> : null}
+              {blocked ? (
+                <DragTime
+                  selection={{ roomId: rooms[blocked.column]?.id ?? '', start: blocked.start, end: blocked.end }}
+                  edge="move"
+                  column={blocked.column}
+                  columnWidth={columnWidth}
+                  total={columnWidth * rooms.length}
+                  rules={rules}
+                  state="blocked"
+                  scale={scale}
+                  roomName={rooms[blocked.column]?.name ?? ''}
+                  fromName={fromName}
+                  visibleTop={drag?.top ?? 0}
+                />
+              ) : selection && selectedAt >= 0 && dragEdge ? (
                 <DragTime
                   selection={selection}
                   edge={dragEdge}
@@ -469,12 +674,16 @@ export function DayGrid({
                   columnWidth={columnWidth}
                   total={columnWidth * rooms.length}
                   rules={rules}
-                  clash={clash}
+                  state={clash ? 'clash' : 'ok'}
                   scale={scale}
+                  roomName={rooms[selectedAt]?.name ?? ''}
+                  fromName={fromName}
+                  visibleTop={drag?.top ?? 0}
                 />
               ) : null}
             </View>
           </Animated.ScrollView>
+          </View>
         </View>
       </ScrollView>
       {loading ? (
@@ -488,10 +697,14 @@ export function DayGrid({
 
 const EMPTY: Reservation[] = [];
 
-/** 上の会議室の名前（押すと、その会議室の 1 日） */
-function RoomName({ room, width, onPress }: { room: Room; width: number; onPress: (roomId: string) => void }) {
+/** 枠ごと動かしているあいだの、移る先の会議室の名前の印（移れる・予約と重なる・見るだけで移れない） */
+type NameMark = 'target' | 'clash' | 'blocked';
+
+/** 上の会議室の名前（押すと、その会議室の 1 日）。mark は、枠ごと動かしているあいだの、移る先の印 */
+function RoomName({ room, width, onPress, mark }: { room: Room; width: number; onPress: (roomId: string) => void; mark: NameMark | null }) {
   const c = useColors();
   const viewOnly = !isBookable(room);
+  const markColor = mark === 'target' ? c.accent : mark === 'clash' ? c.dangerFill : mark === 'blocked' ? c.textSecondary : null;
   return (
     <Pressable
       onPress={() => onPress(room.id)}
@@ -500,7 +713,11 @@ function RoomName({ room, width, onPress }: { room: Room; width: number; onPress
       accessibilityHint="この会議室の予約を表示します"
       style={({ pressed }) => [styles.name, { width }, pressed && { backgroundColor: c.pressed }]}
     >
-      <Text style={[styles.nameText, { color: c.text }]} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+      <Text
+        style={[styles.nameText, { color: markColor ? c.onAccent : c.text }, markColor && [styles.nameMark, { backgroundColor: markColor }]]}
+        numberOfLines={2}
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
+      >
         {room.name}
       </Text>
       {viewOnly ? (
@@ -636,6 +853,7 @@ function Draft({
   gesture,
   active,
   changing,
+  hidden,
 }: {
   selection: GridSelection;
   left: number;
@@ -648,6 +866,8 @@ function Draft({
   active: Edge | null;
   /** 予約を変えている（押すと、変更のシート） */
   changing: boolean;
+  /** 見えなくする（見るだけの会議室の列に入っているあいだ。指を受けているので外さない） */
+  hidden: boolean;
 }) {
   const c = useColors();
   const top = yOf(selection.start, rules);
@@ -665,7 +885,13 @@ function Draft({
         accessibilityRole="button"
         accessibilityLabel={`選択中の時間 ${range}${clash ? '、重複あり' : ''}`}
         accessibilityHint={clash ? undefined : changing ? 'この時間に変更します' : 'この時間で予約します'}
-        style={[styles.draft, { left: left + 2, width: width - 4, top, height: bottom - top }]}
+        style={[
+          styles.draft,
+          { left: left + 2, width: width - 4, top, height: bottom - top },
+          // 枠ごと持ち上げているあいだは、少し大きくして影を付ける（Android の影は地の色が要る）
+          active === 'move' && [styles.lifted, { backgroundColor: c.card, shadowColor: '#000' }],
+          hidden && styles.hidden,
+        ]}
       >
         {/* 下の予約の字が透けないよう、地の色を敷いてから色を重ねる */}
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.draftBase, { backgroundColor: c.card }]} />
@@ -682,10 +908,10 @@ function Draft({
           </Text>
         ) : null}
       </View>
-      <View {...gesture.start.panHandlers} accessible={false} style={[styles.handle, zone, { top: top - (HANDLE - inside) }]}>
+      <View {...gesture.start.panHandlers} accessible={false} style={[styles.handle, zone, { top: top - (HANDLE - inside) }, hidden && styles.hidden]}>
         <Grip at={HANDLE - inside} width={zone.width} color={color} active={active === 'start'} />
       </View>
-      <View {...gesture.end.panHandlers} accessible={false} style={[styles.handle, zone, { top: bottom - inside }]}>
+      <View {...gesture.end.panHandlers} accessible={false} style={[styles.handle, zone, { top: bottom - inside }, hidden && styles.hidden]}>
         <Grip at={inside} width={zone.width} color={color} active={active === 'end'} />
       </View>
     </>
@@ -719,10 +945,13 @@ function Grip({ at, width, color, active }: { at: number; width: number; color: 
 }
 
 /** 指で動かしているあいだ、左の時刻の欄に出す、動かしている所の時刻 */
-function GutterTime({ minutes, rules }: { minutes: number; rules: RoomRules }) {
+function GutterTime({ minutes, rules, muted = false }: { minutes: number; rules: RoomRules; muted?: boolean }) {
   const c = useColors();
   return (
-    <View pointerEvents="none" style={[styles.gutterTime, { top: yOf(minutes, rules) - GUTTER_TIME_HEIGHT / 2, backgroundColor: c.accentFill }]}>
+    <View
+      pointerEvents="none"
+      style={[styles.gutterTime, { top: yOf(minutes, rules) - GUTTER_TIME_HEIGHT / 2, backgroundColor: muted ? c.textSecondary : c.accentFill }]}
+    >
       <Text maxFontSizeMultiplier={1} style={[styles.gutterTimeText, { color: c.onAccent }]}>
         {hm(minutes)}
       </Text>
@@ -731,13 +960,16 @@ function GutterTime({ minutes, rules }: { minutes: number; rules: RoomRules }) {
 }
 
 const GUTTER_TIME_HEIGHT = 22;
-/** 枠の横に出す時刻の札の幅・高さ（文字を大きくする設定の倍率をかける前）と、枠からの間 */
-const TIP = { width: 128, height: 70, gap: 8 };
+/** 枠の横に出す時刻の札の幅・高さ（文字を大きくする設定の倍率をかける前）と、枠からの間。枠ごと会議室をまたいで動かすときの札の幅 */
+const TIP = { width: 128, height: 70, gap: 8, moveWidth: 140 };
 
 /**
- * 指で動かしているあいだ、動かしている所に引く線と、枠の横に出す時刻の札（指の下に隠れないように）。
- * 札は枠の右に置き、入らなければ左に。どちらにも入らない（列が 1 つだけ）ときは、列の中の右の、線の上に。
- * 札の下の行は、つまみなら長さ、枠ごと動かすなら時間の範囲（重なっていれば「重複あり」）。札の幅に収まる長さにしておく
+ * 指で動かしているあいだ、動かしている所に引く線と、時刻の札（指の下に隠れないように）。
+ * つまみと、会議室が 1 つの時間割で枠ごと動かすとき: 札は枠の右に置き、入らなければ左に。どちらにも入らない（列が 1 つだけ）ときは、列の中の右の、線の上に。
+ * 下の行は、つまみなら長さ、枠ごと動かすなら時間の範囲。
+ * 会議室を並べた時間割で枠ごと動かすとき: 札は枠の上に置き（横に置くと、移りたい隣の列が隠れる。下は指を持つ手で隠れる）、
+ * 見えている所の上に入らなければ、枠の横に。札は、移る先の会議室の名前を大きく出し、上の行に移る前の会議室（「〇〇から」）、下の行に時間の範囲。
+ * 重なっていれば下の行は「重複あり」、見るだけの会議室なら「閲覧のみ」。札の幅に収まる長さにしておく
  */
 function DragTime({
   selection,
@@ -746,8 +978,11 @@ function DragTime({
   columnWidth,
   total,
   rules,
-  clash,
+  state,
   scale,
+  roomName,
+  fromName,
+  visibleTop,
 }: {
   selection: GridSelection;
   edge: Edge;
@@ -756,40 +991,103 @@ function DragTime({
   /** 時間割の地の幅（列の幅 × 会議室の数） */
   total: number;
   rules: RoomRules;
-  clash: boolean;
+  /** 移れる・予約と重なる・見るだけの会議室で移れない */
+  state: 'ok' | 'clash' | 'blocked';
   scale: number;
+  /** 枠のある会議室の名前と、持ち上げる前の会議室の名前（会議室が替わっていなければ null） */
+  roomName: string;
+  fromName: string | null;
+  /** 見えている所の上の端（時間割の地の上から） */
+  visibleTop: number;
 }) {
   const c = useColors();
   const at = edge === 'end' ? selection.end : selection.start;
   const y = yOf(at, rules);
-  const width = TIP.width * scale;
+  const crossing = edge === 'move' && total > columnWidth;
+  const width = (crossing ? TIP.moveWidth : TIP.width) * scale;
   const height = TIP.height * scale;
+  const above = yOf(selection.start, rules) - height - TIP.gap * 1.5;
   const right = (column + 1) * columnWidth + TIP.gap;
   const leftSide = column * columnWidth - TIP.gap - width;
   const beside = right + width <= total || leftSide >= 0;
-  const left = right + width <= total ? right : leftSide >= 0 ? leftSide : total - width - TIP.gap;
-  const top = beside ? Math.max(4, y - height / 2) : y - height - 24 >= 4 ? y - height - 24 : y + 24;
-  const label = edge === 'start' ? '開始' : edge === 'end' ? '終了' : '移動';
+  let left = right + width <= total ? right : leftSide >= 0 ? leftSide : total - width - TIP.gap;
+  let top = beside ? Math.max(4, y - height / 2) : y - height - 24 >= 4 ? y - height - 24 : y + 24;
+  if (crossing && above >= visibleTop + 4) {
+    left = Math.min(Math.max(column * columnWidth + columnWidth / 2 - width / 2, 4), total - width - 4);
+    top = above;
+  }
+  const color = state === 'clash' ? c.danger : state === 'blocked' ? c.textSecondary : c.accent;
+  const label = crossing ? (fromName ? `${fromName}から` : '移動') : edge === 'start' ? '開始' : edge === 'end' ? '終了' : '移動';
+  const sub =
+    state === 'blocked'
+      ? '閲覧のみ'
+      : state === 'clash'
+        ? '重複あり'
+        : edge === 'move'
+          ? rangeText(selection.start, selection.end)
+          : lengthText(selection.end - selection.start);
   return (
     <>
-      <View pointerEvents="none" style={[styles.dragLine, { top: y - 0.5, backgroundColor: clash ? c.danger : c.accent }]} />
+      <View pointerEvents="none" style={[styles.dragLine, { top: y - 0.5, backgroundColor: color }]} />
       <View pointerEvents="none" style={[styles.tip, { left, top, width, backgroundColor: c.chip, borderColor: c.separator, shadowColor: '#000' }]}>
         <Text style={[styles.tipLabel, { color: c.textSecondary }]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>
           {label}
         </Text>
-        <Text style={[styles.tipTime, { color: c.text }]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>
-          {hm(at)}
+        <Text
+          style={[styles.tipTime, { color: state === 'blocked' ? c.textSecondary : c.text }]}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          numberOfLines={1}
+          // 会議室の名前は長いことがあるので、札の幅に収まるまで小さくする
+          adjustsFontSizeToFit={crossing}
+          minimumFontScale={0.6}
+        >
+          {crossing ? roomName : hm(at)}
         </Text>
-        <Text style={[styles.tipSub, { color: clash ? c.danger : c.textSecondary }]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>
-          {clash ? '重複あり' : edge === 'move' ? rangeText(selection.start, selection.end) : lengthText(selection.end - selection.start)}
+        <Text style={[styles.tipSub, { color: state === 'ok' ? c.textSecondary : color }]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>
+          {sub}
         </Text>
       </View>
     </>
   );
 }
 
+/** 枠を持ち上げる前の所（点線で残す。枠を動かしているあいだだけ） */
+function Origin({ from, column, width, rules }: { from: GridSelection; column: number; width: number; rules: RoomRules }) {
+  const c = useColors();
+  const top = yOf(from.start, rules);
+  const height = yOf(from.end, rules) - top;
+  return (
+    <View pointerEvents="none" style={[styles.origin, { left: column * width + 2, width: width - 4, top, height, borderColor: c.accent }]}>
+      {height >= 18 ? (
+        <Text style={[styles.originText, { color: c.accent }]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={1}>
+          元の位置
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** 見るだけの会議室の列に入った枠（灰色の点線。離すと、最後に置けた所へ戻る） */
+function BlockedDraft({ at, width, rules, scale }: { at: Blocked; width: number; rules: RoomRules; scale: number }) {
+  const c = useColors();
+  const top = yOf(at.start, rules);
+  const height = yOf(at.end, rules) - top;
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.draft, styles.lifted, styles.blocked, { left: at.column * width + 2, width: width - 4, top, height, backgroundColor: c.card, borderColor: c.textSecondary, shadowColor: '#000' }]}
+    >
+      {height >= 16 * scale ? (
+        <Text style={[styles.draftText, { color: c.textSecondary }]} maxFontSizeMultiplier={MAX_FONT_SCALE} numberOfLines={2}>
+          閲覧のみ
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /**
- * 画面の下に浮かせる、選んだ時間の帯: 日・会議室・選択の解除、時間（‹ › で刻みごとにずらす）、長さ（30 分〜2 時間）、「予約する」。
+ * 画面の下に浮かせる、選んだ時間の帯: 日・会議室（onPickRoom を渡すと、押して選び直せる）・選択の解除、時間（‹ › で刻みごとにずらす）、長さ（30 分〜2 時間）、「予約する」。
  * 予約を時間割の上で変えているときは、heading（「〇〇」を変更）と action（変更する）を渡す。
  * 予約に重なるずらし・長さは押せない。枠を全体で動かして重なっていれば「重複あり」と出し、予約させない。
  * reservations は、その日の予約（ほかの会議室の分が入っていてもよい）。now は今日のいまの時刻（分。ほかの日は null）
@@ -809,6 +1107,7 @@ export function SelectionBar({
   heading,
   action = '予約する',
   clearLabel = '選択を解除',
+  onPickRoom,
 }: {
   selection: GridSelection;
   rooms: readonly Room[];
@@ -828,6 +1127,8 @@ export function SelectionBar({
   /** 下のボタンの字と、× の読み上げ */
   action?: string;
   clearLabel?: string;
+  /** 会議室を選び直す（会議室が 2 つ以上の時間割。渡すと、見出しの右に会議室の押し手を出す） */
+  onPickRoom?: () => void;
 }) {
   const c = useColors();
   const room = rooms.find((r) => r.id === selection.roomId);
@@ -842,8 +1143,23 @@ export function SelectionBar({
     <View onLayout={onLayout} style={[styles.bar, { bottom: bottom + 8, backgroundColor: c.card, borderColor: c.separator, shadowColor: '#000' }]}>
       <View style={styles.barHead}>
         <Text style={[styles.barTitle, { color: c.text }]} numberOfLines={1}>
-          {heading ?? [shortDay(date), room?.name].filter(Boolean).join('・')}
+          {heading ?? (onPickRoom ? shortDay(date) : [shortDay(date), room?.name].filter(Boolean).join('・'))}
         </Text>
+        {onPickRoom && room ? (
+          <Pressable
+            onPress={onPickRoom}
+            accessibilityRole="button"
+            accessibilityLabel={`会議室 ${room.name}${clash ? '、重複あり' : ''}`}
+            accessibilityHint="会議室を選び直します"
+            hitSlop={6}
+            style={({ pressed }) => [styles.barRoom, { backgroundColor: c.chip }, pressed && styles.pressed]}
+          >
+            <Text style={[styles.barRoomText, { color: clash ? c.danger : c.text }]} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+              {room.name}
+            </Text>
+            <Icon name="chevron-down" size={12} weight="semibold" tintColor={c.textSecondary} />
+          </Pressable>
+        ) : null}
         <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel={clearLabel} hitSlop={8} style={({ pressed }) => [styles.barClose, { backgroundColor: c.chip }, pressed && styles.pressed]}>
           <Icon name="close" size={14} weight="semibold" tintColor={c.textSecondary} />
         </Pressable>
@@ -920,6 +1236,7 @@ const styles = StyleSheet.create({
   namesClip: { flex: 1, overflow: 'hidden' },
   name: { minHeight: 44, paddingHorizontal: 4, paddingVertical: 6, alignItems: 'center', justifyContent: 'center' },
   nameText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
+  nameMark: { borderRadius: 10, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 2 },
   nameSub: { fontSize: 11, marginTop: 1 },
   hour: { position: 'absolute', right: 8, fontSize: 11, fontVariant: ['tabular-nums'] },
   hourLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
@@ -939,6 +1256,11 @@ const styles = StyleSheet.create({
   draftFill: { borderRadius: 6, opacity: 0.18 },
   draftBorder: { borderRadius: 6, borderWidth: 2 },
   draftText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  lifted: { transform: [{ scale: 1.04 }], shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 8 },
+  hidden: { opacity: 0 },
+  blocked: { borderWidth: 2, borderStyle: 'dashed' },
+  origin: { position: 'absolute', borderRadius: 6, borderWidth: 1.5, borderStyle: 'dashed', opacity: 0.8, paddingHorizontal: 5, paddingVertical: 2 },
+  originText: { fontSize: 11, fontWeight: '600' },
   handle: { position: 'absolute' },
   grip: { position: 'absolute', borderWidth: 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
   gripLine: { width: '45%', height: 1.5, borderRadius: 1 },
@@ -977,6 +1299,8 @@ const styles = StyleSheet.create({
   barHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 2 },
   barTitle: { flex: 1, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   barClose: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  barRoom: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '55%', minHeight: 30, borderRadius: 15, paddingHorizontal: 12 },
+  barRoomText: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
   barTime: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   barRange: { flex: 1, alignItems: 'center' },
   barRangeText: { fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
