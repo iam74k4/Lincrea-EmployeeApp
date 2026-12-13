@@ -1,0 +1,268 @@
+// L-Connec+（金券）の通信（src/server/lconnect/）。
+// サインイン（Cognito の認可コード＋PKCE）・トークンの持ち方（更新用のトークンだけ、だれのものかと一緒にキーチェーンへ。本人と確かめてから）・
+// API の読み方（ID トークンを付ける。切れていたら一度だけ替える）と、返事をアプリの形にする所を確かめる。
+// 通信は試験用の置き換え（返事を順に返す）。中身は作り物。
+import { approvalsOf, applyOf, historyOf, lotsOf, meOf, transferOf } from '../server/lconnect/vouchers';
+
+type Reply = { status: number; body: string };
+const mockReplies: Reply[] = [];
+const mockCalls: { url: string; init: { method?: string; headers?: Record<string, string>; body?: string; credentials?: string } }[] = [];
+const mockKeychain = new Map<string, string>();
+
+jest.mock('../server/http', () => ({
+  serverFetch: jest.fn(async (url: string, init: never) => {
+    mockCalls.push({ url, init });
+    const r = mockReplies.shift() ?? { status: 500, body: '' };
+    return { status: r.status, ok: r.status >= 200 && r.status < 300, text: async () => r.body };
+  }),
+  textWithin: (res: { text(): Promise<string> }) => res.text(),
+}));
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
+  getItemAsync: jest.fn(async (key: string) => mockKeychain.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockKeychain.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockKeychain.delete(key);
+  }),
+}));
+jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  CryptoEncoding: { BASE64: 'base64' },
+  getRandomBytes: (n: number) => new Uint8Array(n).fill(7),
+  digestStringAsync: async () => 'ab+/cd==',
+}));
+
+/** モジュールの中の控え（メモリ）を毎回まっさらにして読み込む */
+function freshClient(): typeof import('../server/lconnect/client') {
+  let mod!: typeof import('../server/lconnect/client');
+  jest.isolateModules(() => {
+    // まっさらな読み込みは require でしかできない（テストの中の import() は使えない）
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    mod = require('../server/lconnect/client');
+  });
+  return mod;
+}
+
+const reply = (status: number, body: unknown = {}) => mockReplies.push({ status, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const tokens = (id: string, refresh?: string) => ({ id_token: id, access_token: 'access', expires_in: 3600, token_type: 'Bearer', ...(refresh ? { refresh_token: refresh } : {}) });
+const kept = () => JSON.parse(mockKeychain.get('lconnect.account') ?? 'null') as { owner: string; refresh: string } | null;
+
+/** Cognito の画面を開き、戻り先の URL（コードと、開いたときの state）を作る */
+async function signInUrl(client: ReturnType<typeof freshClient>, code = 'the-code'): Promise<string> {
+  const url = await client.startSignIn();
+  const state = client.queryOf(url).state;
+  return `https://l-connectus.cloud.lincrea.co.jp/idpcallback?code=${code}&state=${state}`;
+}
+
+beforeEach(() => {
+  mockReplies.length = 0;
+  mockCalls.length = 0;
+  mockKeychain.clear();
+});
+
+describe('サインインの画面', () => {
+  it('Cognito の画面は、Microsoft の IdP・Web 版の戻り先・PKCE（S256）で開く', async () => {
+    const client = freshClient();
+    const q = client.queryOf(await client.startSignIn());
+    expect(q).toMatchObject({
+      identity_provider: 'AzureAD-SAML',
+      redirect_uri: 'https://l-connectus.cloud.lincrea.co.jp/idpcallback',
+      response_type: 'code',
+      client_id: '42kusuhric4mjid8577ih8nndj',
+      code_challenge: 'ab-_cd',
+      code_challenge_method: 'S256',
+    });
+    expect(q.state).toBeTruthy();
+  });
+
+  it('PKCE の合言葉は base64url（RFC 7636 の例）', () => {
+    const { base64url } = freshClient();
+    const bytes = new Uint8Array([116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173, 187, 186, 22, 212, 37, 77, 105, 214, 191, 240, 91, 88, 5, 88, 83, 132, 141, 121]);
+    expect(base64url(bytes)).toBe('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk');
+  });
+
+  it('会社のメールアドレスは、Microsoft のサインインの入口（SAML の要求を載せた GET）にだけ付ける。パスワードを送る POST の先には付けない', () => {
+    const { withEmailHint } = freshClient();
+    const entry = 'https://login.microsoftonline.com/tenant/saml2?SAMLRequest=abc&RelayState=x';
+    expect(withEmailHint(entry, 'taro@example.com')).toBe(`${entry}&login_hint=taro%40example.com`);
+    expect(withEmailHint(`${entry}&login_hint=a%40b.jp`, 'taro@example.com')).toBe(`${entry}&login_hint=a%40b.jp`);
+    expect(withEmailHint(entry, '')).toBe(entry);
+    expect(withEmailHint('https://login.microsoftonline.com/tenant/login', 'taro@example.com')).toBe('https://login.microsoftonline.com/tenant/login');
+    expect(withEmailHint('https://login.microsoftonline.com/kmsi', 'taro@example.com')).toBe('https://login.microsoftonline.com/kmsi');
+  });
+
+  it('開いてよいのは Cognito と Microsoft のサインインの画面だけ。戻り先は見分けて止める', () => {
+    const { isSignInPage, isSignInFrame, isCallback } = freshClient();
+    expect(isSignInPage('https://prd-lincrea-portal-domain.auth.ap-northeast-1.amazoncognito.com/oauth2/authorize?x=1')).toBe(true);
+    expect(isSignInPage('https://login.microsoftonline.com/abc/saml2')).toBe(true);
+    expect(isSignInPage('http://login.microsoftonline.com/abc/saml2')).toBe(false);
+    expect(isSignInPage('https://l-connectus.cloud.lincrea.co.jp/dashboard')).toBe(false);
+    expect(isSignInPage('https://example.com/')).toBe(false);
+    expect(isSignInFrame('about:blank')).toBe(true);
+    expect(isSignInFrame('https://aadcdn.msauth.net/x')).toBe(true);
+    expect(isCallback('https://l-connectus.cloud.lincrea.co.jp/idpcallback?code=a&state=b')).toBe(true);
+    expect(isCallback('https://l-connectus.cloud.lincrea.co.jp/idpcallbackx')).toBe(false);
+  });
+});
+
+describe('サインインとトークン', () => {
+  it('戻り先のコードをトークンに替える。本人と確かめる（keepSignIn）までは端末に残さない', async () => {
+    const client = freshClient();
+    const url = await signInUrl(client);
+    reply(200, tokens('id-1', 'refresh-1'));
+    await client.finishSignIn('taro', url);
+    const exchange = mockCalls[0];
+    expect(exchange.url).toBe('https://prd-lincrea-portal-domain.auth.ap-northeast-1.amazoncognito.com/oauth2/token');
+    expect(client.queryOf(`?${exchange.init.body}`)).toMatchObject({ grant_type: 'authorization_code', code: 'the-code', code_verifier: expect.any(String) });
+    expect(exchange.init.credentials).toBe('omit');
+    expect(kept()).toBeNull();
+    await client.keepSignIn();
+    expect(kept()).toEqual({ owner: 'taro', refresh: 'refresh-1' });
+  });
+
+  it('state が合わない戻り先は受け付けない（ほかのサインインのコード）', async () => {
+    const client = freshClient();
+    await client.startSignIn();
+    await expect(client.finishSignIn('taro', 'https://l-connectus.cloud.lincrea.co.jp/idpcallback?code=x&state=other')).rejects.toThrow('サインインできませんでした');
+    expect(mockCalls).toHaveLength(0);
+  });
+
+  it('API には ID トークンを付ける。切れていたら（401）一度だけ替えて読み直す', async () => {
+    const client = freshClient();
+    const url = await signInUrl(client);
+    reply(200, tokens('id-1', 'refresh-1'));
+    await client.finishSignIn('taro', url);
+    reply(401, { message: 'Unauthorized' });
+    reply(200, tokens('id-2'));
+    reply(200, [{ amounts: 1000, expire: '2027-03-31' }]);
+    expect(await client.getJson('/money-ticket/balance')).toEqual([{ amounts: 1000, expire: '2027-03-31' }]);
+    const [, first, renew, second] = mockCalls;
+    expect(first.init.headers?.Authorization).toBe('id-1');
+    expect(client.queryOf(`?${renew.init.body}`)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'refresh-1' });
+    expect(second.init.headers?.Authorization).toBe('id-2');
+    expect(second.init.credentials).toBe('omit');
+  });
+
+  it('更新用のトークンが切れていたら、端末から消して「サインインが要る」', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'old' }));
+    const client = freshClient();
+    await client.bindAccount('taro');
+    reply(400, { error: 'invalid_grant' });
+    await expect(client.getJson('/users/me')).rejects.toBeInstanceOf(client.LConnectSignInRequiredError);
+    expect(kept()).toBeNull();
+  });
+
+  it('端末に残っているのが別の人のものなら、読まずに取り消して消す', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'hanako', refresh: 'hanako-refresh' }));
+    const client = freshClient();
+    expect(await client.signedInOwner()).toBe('hanako');
+    reply(200, '');
+    await client.bindAccount('taro');
+    expect(kept()).toBeNull();
+    expect(mockCalls[0].url).toBe('https://prd-lincrea-portal-domain.auth.ap-northeast-1.amazoncognito.com/oauth2/revoke');
+    expect(client.queryOf(`?${mockCalls[0].init.body}`)).toMatchObject({ token: 'hanako-refresh' });
+    await expect(client.getJson('/users/me')).rejects.toBeInstanceOf(client.LConnectSignInRequiredError);
+  });
+
+  it('見つからない（404）は null', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const client = freshClient();
+    reply(200, tokens('id-1'));
+    reply(404, { message: 'Not Found' });
+    expect(await client.getJson('/money-ticket/apply/x')).toBeNull();
+  });
+});
+
+describe('返事をアプリの形にする', () => {
+  it('自分（社員番号がなければ作りが変わった）', () => {
+    expect(meOf({ bs: '012345', name: '見本 太郎', dept: '見本部', email: 'taro@example.com' })).toEqual({ person: { id: '012345', name: '見本 太郎', dept: '見本部' }, email: 'taro@example.com' });
+    expect(() => meOf({ name: '見本 太郎' })).toThrow();
+  });
+
+  it('所有金券は期限の近い順。0 円の束は出さない', () => {
+    expect(
+      lotsOf([
+        { amounts: 8000, expire: '2027-03-31' },
+        { amounts: 0, expire: '2027-01-31' },
+        { amounts: 4500, expire: '2026-12-31' },
+      ]),
+    ).toEqual([
+      { expire: '2026-12-31', amount: 4500 },
+      { expire: '2027-03-31', amount: 8000 },
+    ]);
+  });
+
+  it('履歴: 種別は L-Connec+ の type。インポートは詳細なし。知らない種別は出さない', () => {
+    const h = historyOf([
+      { id: 't1', type: '受け取り', display_type: '受け渡し', amounts: 3000, contents: '見本 花子から金券受け取り', created_at: '2026-12-10 10:42:31', status: '' },
+      { id: 'a1', type: '金券精算申請', amounts: 5000, contents: '飲食・差入', created_at: '2026-12-09 18:20:00', status: '最終承認待ち' },
+      { id: 'i1', type: 'インポート', amounts: 20000, contents: '金券インポート', created_at: '2026-12-01 09:00:00', status: '' },
+      { id: 'x1', type: 'なにか', amounts: 1, contents: '', created_at: '2026-12-01 09:00:00' },
+    ]);
+    expect(h.map((x) => [x.kind, x.detailId, x.status, x.at])).toEqual([
+      ['receive', 't1', null, '2026-12-10 10:42'],
+      ['apply', 'a1', '最終承認待ち', '2026-12-09 18:20'],
+      ['import', null, null, '2026-12-01 09:00'],
+    ]);
+  });
+
+  it('申請: 判定者のうち配分者は被配分者、ほかは承認の段。自分が判定する番は Web 版と同じく自分の「未判定」', () => {
+    const raw = {
+      apply_id: 'a1',
+      display_apply_id: 'K-12345-00000001',
+      apply_status: '第１承認待ち',
+      applicant_bs: '000001',
+      applicant_name: '見本 花子',
+      applicant_dept: '見本部',
+      apply_category: '一般',
+      apply_usage_classification: '飲食・差入',
+      apply_usage_classification_detail: '見本の店',
+      use_date: '2026-12-11',
+      use_date_reason: '',
+      people_number: '6〜10',
+      distributor_number_reason: '',
+      online: 'リアル',
+      comment: '',
+      amounts: 6000,
+      receipt_total_amounts: 6400,
+      receipt_images: 'k1.jpg,k2.pdf',
+      payment_at: '',
+      created_at: '2026-12-11 18:05:10',
+      authorizer: [
+        { approval_type: '配分者', authorizer_bs: '000001', name: '見本 花子', dept: '見本部', amounts: 4000, judgment: '承認' },
+        { approval_type: '配分者', authorizer_bs: '000002', name: '見本 次郎', dept: '見本部', amounts: 2000, judgment: '承認' },
+        { approval_type: '第１承認', authorizer_bs: '000009', name: '見本 上司', dept: '見本部', judgment: '未判定', judgmented_at: null, comment: '' },
+        { approval_type: '最終承認', authorizer_bs: '000010', name: '見本 部長', dept: '見本本部', judgment: '未判定' },
+      ],
+    };
+    const a = applyOf(raw, '000009');
+    expect(a).toMatchObject({ id: 'a1', mine: false, myTurn: true, people: '6〜10', online: false, receiptFiles: ['k1.jpg', 'k2.pdf'], paymentDate: null, createdAt: '2026-12-11 18:05' });
+    expect(a.distributions.map((d) => [d.person.name, d.amount, d.judgment])).toEqual([
+      ['見本 花子', 4000, '承認'],
+      ['見本 次郎', 2000, '承認'],
+    ]);
+    expect(a.steps.map((s) => [s.label, s.judgment, s.at])).toEqual([
+      ['第１承認', '未判定', null],
+      ['最終承認', '未判定', null],
+    ]);
+    expect(applyOf(raw, '000001')).toMatchObject({ mine: true, myTurn: false });
+    expect(applyOf({ ...raw, people_number: '', online: '' }, '').people).toBe('');
+    expect(applyOf({ ...raw, online: '' }, '').online).toBeNull();
+  });
+
+  it('受け渡しと、判定する申請の一覧', () => {
+    expect(transferOf({ transfer_id: 't1', amounts: 3000, from_name: '見本 花子', from_dept: '見本部', to_name: '見本 太郎', to_dept: '見本部', expire: '2027-03-31', created_at: '2026-12-10 10:42:31', purpose: 'ありがとう' }, 'receive')).toMatchObject({
+      id: 't1',
+      direction: 'receive',
+      amount: 3000,
+      from: { name: '見本 花子' },
+      message: 'ありがとう',
+      at: '2026-12-10 10:42',
+    });
+    expect(
+      approvalsOf([{ apply_id: 'a1', display_apply_id: 'K-1', name: '見本 花子', applicant_department_name: '見本部', apply_category: '一般', apply_usage_classification: 'ゴルフ', amounts: 10000, apply_status: '第１承認待ち', created_at: '2026-12-11 18:05:10' }]),
+    ).toEqual([{ id: 'a1', applyNo: 'K-1', applicant: { id: '', name: '見本 花子', dept: '見本部' }, createdAt: '2026-12-11 18:05', category: '一般', usage: 'ゴルフ', amount: 10000, status: '第１承認待ち' }]);
+  });
+});

@@ -20,6 +20,7 @@ import { forgetPayslipPassword } from '../auth/payslipPassword';
 import { clearSavedSession, restoreSession, saveSession } from '../auth/savedSession';
 import { lockPayslips } from '../payslip/payslipSource';
 import { forgetRooms, roomsBeforeLogin } from '../rooms/roomsSource';
+import { forgetVouchers, vouchersBeforeLogin } from '../vouchers/vouchersSource';
 import { discardOld } from '../platform/files';
 import { reloginBiometry, reloginWithBiometrics, type Reauth } from './relogin';
 
@@ -27,10 +28,10 @@ export type { Reauth } from './relogin';
 
 /**
  * ログイン画面で、サーバーにログインする前に呼ぶ（審査用のデモも）。前にこの端末を使った別の人の
- * 会議室予約（CoCoToru・Microsoft）のサインインが残っていれば、端末のクッキーごと消す（新しい人のログインより前に）
+ * 会議室予約（CoCoToru・Microsoft）や金券（L-Connec+）のサインインが残っていれば、端末のクッキーごと消す（新しい人のログインより前に）
  */
-export function prepareLogin(username: string): Promise<void> {
-  return roomsBeforeLogin(username).catch(() => undefined);
+export async function prepareLogin(username: string): Promise<void> {
+  await Promise.all([roomsBeforeLogin(username).catch(() => undefined), vouchersBeforeLogin(username).catch(() => undefined)]);
 }
 
 /**
@@ -135,7 +136,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  /** byUser: 使う人がログアウトした。leaveRooms: 会議室予約（CoCoToru）からも出る（byUser なら、いつも出る） */
+  /** byUser: 使う人がログアウトした。leaveRooms: 会議室予約（CoCoToru）と金券（L-Connec+）からも出る（byUser なら、いつも出る） */
   const signOut = useCallback((options?: { byUser?: boolean; leaveRooms?: boolean }) => {
     forgetCognitoTokens(); // メモリに置いていたトークンも消す
     forgetServerLogin(); // なりすまし防止の合言葉も
@@ -150,6 +151,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // 会議室予約（CoCoToru）も同じ: 使う人がログアウトしたときだけ、CoCoToru からもログアウトする（SSO の印も消す）。
     // 済んだら、端末のクッキーもすべて消す（EZCraft のログインのクッキーも。次にログインする人は、prepareLogin で済むのを待つ）
     forgetRooms({ byUser: !!(options?.byUser || options?.leaveRooms) && !isDemoSession(sessionRef.current) });
+    // 金券（L-Connec+）も同じ: 使う人がログアウトしたときだけ、サインアウトする（端末に残した更新用のトークンを取り消して消す）
+    forgetVouchers({ byUser: !!(options?.byUser || options?.leaveRooms) && !isDemoSession(sessionRef.current) });
     rememberDemo(false); // 審査用のデモの印も消す
     setSession(null);
     clearSavedSession();

@@ -51,6 +51,9 @@ const GLYPHS = {
   // 会議室予約（src/screens/rooms/）
   door: { ios: 'door.left.hand.open', android: 'meeting_room' },
   list: { ios: 'list.bullet', android: 'format_list_bulleted' },
+  // 金券（src/screens/vouchers/）
+  ticket: { ios: 'ticket.fill', android: 'confirmation_number' },
+  receipt: { ios: 'doc.plaintext', android: 'receipt_long' },
 } as const satisfies Record<string, Glyph>;
 
 /** アイコンの名前（意味の名前。端末ごとの名前ではない） */

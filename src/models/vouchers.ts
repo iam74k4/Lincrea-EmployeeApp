@@ -1,0 +1,157 @@
+// 金券（L-Connec+）でアプリの中で使う形。L-Connec+ の API（src/server/lconnect/。デモは見本）から読んだら、この形に直してから渡す。
+// 日付は 'YYYY-MM-DD'、日時は 'YYYY-MM-DD HH:MM'（日本時間）、金額は円の整数。
+
+/** 社員（金券をわたす相手・申請者・承認者）。id は L-Connec+ の社員番号（bs） */
+export type VoucherPerson = { id: string; name: string; dept: string };
+
+/** 有効期限ごとの金券の束（L-Connec+ は、期限の違う金券を別々に持つ） */
+export type VoucherLot = { expire: string; amount: number };
+
+/**
+ * 履歴の種別。受け取り・インポートは増え、受け渡し・金券精算申請・インセンティブは減る
+ * （L-Connec+ の金額はいつも正の数で、増えたか減ったかは種別で決まる）
+ */
+export type HistoryKind = 'receive' | 'give' | 'apply' | 'import' | 'incentive';
+
+/** 金券精算申請の状態（L-Connec+ の名前のまま。知らない名前が来ても、そのまま出す） */
+export type ApplyStatus = '配分者確認待ち' | '第１承認待ち' | '最終承認待ち' | '総務承認待ち' | '総務承認済み' | '決済完了' | '取消し' | '差し戻し' | '修正依頼' | (string & {});
+
+export type VoucherHistory = {
+  id: string;
+  kind: HistoryKind;
+  amount: number;
+  /** 内容（「山田 太郎から金券受け取り」。申請は利用区分） */
+  contents: string;
+  at: string;
+  /** 申請の状態（申請だけ。受け渡しなどは null） */
+  status: ApplyStatus | null;
+  /** 開く詳細（申請・受け渡しの id。インポートなど、詳細のないものは null） */
+  detailId: string | null;
+};
+
+/** 申請種別（アプリから申請できるもの。L-Connec+ にはほかに「インセンティブ」がある） */
+export type ApplyCategory = '一般' | '社内交際費';
+
+/** 人数（L-Connec+ の選択肢。物品購入などで聞かないときは空） */
+export type PeopleRange = '1〜5' | '6〜10' | '11〜' | '';
+
+/** 領収書（画像か PDF。L-Connec+ では S3 に置かれる。見本は作り物の領収書） */
+export type Receipt = { id: string; store: string; date: string; amount: number; note: string };
+
+/**
+ * 承認の段（L-Connec+ の判定者のうち、第１承認・最終承認。見本は総務承認も）。
+ * judgment は L-Connec+ の判定の名前のまま（未判定・承認・差し戻し・スキップ・取消し など。まだ回ってこない段は空）
+ */
+export type ApprovalStep = {
+  label: string;
+  approver: VoucherPerson | null;
+  judgment: string;
+  at: string | null;
+  comment: string;
+};
+
+/**
+ * 被配分者（申請の金額を分けて、それぞれの金券から使う人）。L-Connec+ の判定者のうちの「配分者」で、申請した本人も入る
+ * （本人だけなら「１人精算」）。見本は、本人のほかの人だけ
+ */
+export type Distribution = {
+  person: VoucherPerson;
+  amount: number;
+  /** その人の確認（L-Connec+ の判定の名前: 承認・未判定・差し戻し など。Web 版と同じく、申請の詳細に出す）。申請を作るときは無い */
+  judgment?: string;
+};
+
+export type VoucherApply = {
+  id: string;
+  /** 申請番号（K-12345-00012345 の形） */
+  applyNo: string;
+  status: ApplyStatus;
+  applicant: VoucherPerson;
+  /** 自分の申請か（承認する側で開いたときは false） */
+  mine: boolean;
+  /** 自分が判定する番か（承認する側で、まだ判定していない） */
+  myTurn: boolean;
+  createdAt: string;
+  /** 申請種別（一般・社内交際費・インセンティブ） */
+  category: string;
+  /** 利用区分（飲食・差入 など） */
+  usage: string;
+  /** 摘要（店舗名称・催事名称・購入物品名称 など） */
+  summary: string;
+  useDate: string;
+  /** 使用日が土日祝日のときの理由 */
+  useDateReason: string;
+  people: PeopleRange;
+  /** １人精算のときの理由 */
+  soloReason: string;
+  /** リアルか、オンラインか（聞かないときは null） */
+  online: boolean | null;
+  /** 備考欄 */
+  note: string;
+  /** 金券使用額 */
+  amount: number;
+  receiptTotal: number;
+  /** 領収書（見本の作り物） */
+  receipts: Receipt[];
+  /** 領収書の画像・PDF の S3 のキー（L-Connec+。アプリではまだ画像を出せない） */
+  receiptFiles: string[];
+  /** 入金予定日（決まるまで null） */
+  paymentDate: string | null;
+  distributions: Distribution[];
+  steps: ApprovalStep[];
+};
+
+/** 受け取り・受け渡し 1 件 */
+export type VoucherTransfer = {
+  id: string;
+  direction: 'receive' | 'give';
+  amount: number;
+  from: VoucherPerson;
+  to: VoucherPerson;
+  expire: string;
+  at: string;
+  /** メッセージ（L-Connec+ の purpose） */
+  message: string;
+};
+
+/** 承認する申請の一覧の 1 件 */
+export type ApprovalItem = {
+  id: string;
+  applyNo: string;
+  applicant: VoucherPerson;
+  createdAt: string;
+  category: string;
+  usage: string;
+  amount: number;
+  status: ApplyStatus;
+};
+
+/** 金券をわたす: 相手ごとに、有効期限ごとの金額（lots と同じ並び） */
+export type TransferDraft = {
+  recipients: { person: VoucherPerson; amounts: number[] }[];
+  message: string;
+};
+
+/** 振込先口座 */
+export type BankAccount = '給与口座' | 'その他口座';
+
+export type ApplyDraft = {
+  category: ApplyCategory;
+  amount: number | null;
+  bankAccount: BankAccount;
+  usage: string;
+  summary: string;
+  useDate: string;
+  useDateReason: string;
+  people: PeopleRange;
+  soloReason: string;
+  online: boolean;
+  note: string;
+  receiptTotal: number | null;
+  receipts: Receipt[];
+  distributions: Distribution[];
+  firstApprover: VoucherPerson | null;
+};
+
+/** 判定（承認か、差し戻しか） */
+export type Judgment = 'approve' | 'reject';

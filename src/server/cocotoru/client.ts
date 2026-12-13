@@ -32,6 +32,9 @@
 // ログに中身（予約・名前・クッキー）は出さない。
 import { COCOTORU_SSO_URL, COCOTORU_URL, MICROSOFT_LOGIN_URL } from '../../core/config';
 import { pathOf, serverFetch, textWithin } from '../http';
+import { hostOf, isMicrosoftSignInFrame, isMicrosoftSignInPage, withLoginHint } from '../microsoftSignIn';
+
+export { withLoginHint };
 
 /** CoCoToru にサインインしていない（SSO の印がない・切れた）。画面はサインインのシートを出す */
 export class SignInRequiredError extends Error {
@@ -69,14 +72,6 @@ export class WrongAccountError extends Error {
 
 type Options = { signal?: AbortSignal };
 
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
-  }
-}
-
 /** リダイレクトをたどった結果、CoCoToru の画面に着いたか（SSO のログイン画面や、CoCoToru のログインの途中ではなく） */
 export function landedOnCoCoToru(url: string): boolean {
   return hostOf(url) === hostOf(COCOTORU_URL) && !pathOf(url).startsWith('/login');
@@ -88,31 +83,11 @@ function isOurPage(url: string): boolean {
 }
 
 /**
- * Microsoft のサインインの画面のホスト（Entra ID・シームレス SSO・Microsoft アカウント・多要素認証の登録・パスワードのリセット）。
- * microsoft.com・live.com 全体は入れない（サインインでない画面を、URL の見えないシートで開かないように）
- */
-const MICROSOFT_SIGN_IN_HOSTS = new Set([
-  'login.microsoftonline.com',
-  'login.microsoft.com',
-  'login.windows.net',
-  'device.login.microsoftonline.com',
-  'autologon.microsoftazuread-sso.com',
-  'login.live.com',
-  'account.live.com',
-  'mysignins.microsoft.com',
-  'passwordreset.microsoftonline.com',
-  'account.activedirectory.windowsazure.com',
-]);
-
-/** サインインの画面の中に埋め込まれる枠（iframe）のホスト: Microsoft のサインインの仕組みのもの */
-const MICROSOFT_FRAME_HOSTS = /(^|\.)(microsoftonline\.com|microsoft\.com|live\.com|microsoftazuread-sso\.com|windowsazure\.com|windows\.net|msauth\.net|msftauth\.net)$/;
-
-/**
  * サインインの WebView が開いてよい画面か（CoCoToru・SSO・Microsoft のサインインの画面。https だけ）。
  * ほかの画面（規約などのリンク）は WebView では開かない（URL の見えないシートで、別のサイトを本物のサインインと見分けられないので）
  */
 export function isSignInPage(url: string): boolean {
-  return url.startsWith('https://') && (isOurPage(url) || MICROSOFT_SIGN_IN_HOSTS.has(hostOf(url)));
+  return isOurPage(url) || isMicrosoftSignInPage(url);
 }
 
 /**
@@ -120,8 +95,7 @@ export function isSignInPage(url: string): boolean {
  * ページが自分で作る空の枠（about:blank・about:srcdoc）もよい。ほかの先は読まない
  */
 export function isSignInFrame(url: string): boolean {
-  if (url === 'about:blank' || url === 'about:srcdoc') return true;
-  return isSignInPage(url) || (url.startsWith('https://') && MICROSOFT_FRAME_HOSTS.test(hostOf(url)));
+  return isSignInPage(url) || isMicrosoftSignInFrame(url);
 }
 
 // ---- リダイレクト ----
@@ -369,11 +343,6 @@ async function microsoftUrl(userId: string): Promise<string> {
   return isMicrosoftUrl(url) ? withLoginHint(url, userId) : entry;
 }
 
-/** Microsoft のサインインの URL に、ユーザー名の見込み（login_hint）を付ける。Microsoft でない・メールアドレスでないなら、そのまま */
-export function withLoginHint(url: string, userId: string): string {
-  if (!/^https:\/\/login\.microsoftonline\.com\//.test(url) || !userId.includes('@') || /[?&]login_hint=/.test(url)) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}login_hint=${encodeURIComponent(userId)}`;
-}
 
 /** SSO が断ったときの文（ページと同じ場合分け。3002: そのユーザーはシングルサインオンできない、3007: SSO の受付が切れた） */
 export function signInMessageOf(text: string): string {
