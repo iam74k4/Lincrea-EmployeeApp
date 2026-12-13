@@ -3,17 +3,19 @@
 // 本人のほかに被配分者がいない飲食・差入・レジャーは、理由の欄を出す）。
 // 領収書は、写真を撮るか選ぶと、すぐ L-Connec+ の置き場へ送る（申請には置いた名前を送る。Web 版と同じ）。審査用のデモは、作り物の領収書を足す。
 // 承認者は L-Connec+ の承認の経路を入れておき、Web 版と同じく、人を変える・第１承認者を前に足す（3 人まで）・外す（最終承認者は外せない）ができる。
-import { useCallback, useState } from 'react';
+// 被配分者は、人を何人でも、組織（本部・ブロック・チーム）ごとにもまとめて選べ、行に等級（SC3）を出す。配分金額は、はじめは
+// 金券使用額を本人と被配分者の等級の割合で自動で振り分ける（アプリだけの助け。Web 版にはない。配分金額を直すと、自動は止まる）。
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { Button, Field, Row, Screen, Section, Segmented, TextArea } from '../../components/ui/kit';
+import { Button, Field, Row, Screen, Section, Segmented, SwitchRow, TextArea } from '../../components/ui/kit';
 import { DateField, SearchField, SelectField } from '../../components/ui/pickers';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { choose, confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { todayString } from '../../core/clock';
 import { useColors } from '../../core/theme';
-import type { ApplyCategory, ApplyDraft, Approver, BankAccount, PeopleRange, Receipt, VoucherPerson } from '../../models/vouchers';
+import type { ApplyCategory, ApplyDraft, Approver, BankAccount, PeopleRange, Receipt, VoucherPerson, VoucherRank } from '../../models/vouchers';
 import { Icon } from '../../platform/icons';
 import { pickPhoto } from '../../platform/photos';
 import { useSession } from '../../session/SessionContext';
@@ -30,12 +32,26 @@ import {
   needsSoloReason,
   PEOPLE_RANGES,
   peopleLabel,
+  rankWeight,
+  SPLIT_UNIT,
+  splitByWeights,
   totalOf,
   USAGES_OF,
   yen,
 } from '../../vouchers/voucherRules';
-import { addReceiptPhoto, addSampleReceipt, loadVoucherFormBase, searchVoucherPeople, submitApply, usesSampleVouchers, type VoucherFormBase } from '../../vouchers/vouchersSource';
-import { foundPeople, PEOPLE_HINT, ReceiptThumbs, TextButton, VouchersLoaded, VouchersNote } from './voucherParts';
+import {
+  addReceiptPhoto,
+  addSampleReceipt,
+  loadVoucherFormBase,
+  loadVoucherRanks,
+  preloadVoucherUnits,
+  searchVoucherPeople,
+  searchVoucherUnits,
+  submitApply,
+  usesSampleVouchers,
+  type VoucherFormBase,
+} from '../../vouchers/vouchersSource';
+import { DISTRIBUTEE_HINT, foundPeople, foundUnits, PEOPLE_HINT, ReceiptThumbs, TextButton, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const TITLE = '金券精算申請';
 const INPUT_ERROR = '入力項目エラー';
@@ -67,8 +83,33 @@ export function NewApplyScreen() {
 type Form = Omit<ApplyDraft, 'amount' | 'receiptTotal' | 'distributions'> & {
   amountText: string;
   receiptTotalText: string;
-  distributions: { person: VoucherPerson; text: string }[];
+  distributions: Distributee[];
 };
+/** 入力中の被配分者（配分金額は打った字のまま。自動で振り分けているあいだは使わない） */
+type Distributee = { person: VoucherPerson; text: string };
+
+/**
+ * 等級で自動で振り分けた配分金額の字（被配分者の社員番号 → 字）。本人か被配分者の等級を読み終えていなければ null。
+ * 金券使用額がなければ空の字
+ */
+function autoTextsOf(f: Form, me: VoucherPerson, ranks: ReadonlyMap<string, VoucherRank | null>): Map<string, string> | null {
+  const ids = f.distributions.map((d) => d.person.id);
+  if (![me.id, ...ids].every((id) => ranks.has(id))) return null;
+  const amount = amountOf(f.amountText) ?? 0;
+  if (amount <= 0) return new Map(ids.map((id) => [id, '']));
+  const amounts = splitByWeights(amount, rankWeight(ranks.get(me.id)), ids.map((id) => rankWeight(ranks.get(id))));
+  return new Map(ids.map((id, i) => [id, String(amounts[i])]));
+}
+
+/** 被配分者の欄の下の文: 配分合計額と本人の分、本人の等級、自動振り分けのこと */
+function distributionFooter(o: { distributed: number; own: number; myRank: string | undefined; count: number; autoOn: boolean; rankFailed: boolean }): string {
+  const lines = [`配分合計額 ${yen(o.distributed)}円　申請金額 − 配分合計額 ${yen(o.own)}円`];
+  if (o.count === 0) return lines[0];
+  if (o.myRank) lines.push(`本人の等級 ${o.myRank}`);
+  if (o.rankFailed) lines.push('等級を読み込めなかったため、自動で振り分けられません。配分金額を入力してください。');
+  else if (o.autoOn) lines.push(`等級の割合で自動で振り分けます（${yen(SPLIT_UNIT)}円未満は本人の分）。配分金額を直すと、自動振り分けは止まります。`);
+  return lines.join('\n');
+}
 
 const digitsOnly = (text: string) => text.replace(/[^\d０-９,]/g, '');
 
@@ -124,29 +165,87 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
     form.approvers !== base.approvers;
   const { leave } = useUnsavedGuard(dirty);
   const { busy, run, guard } = useWrite();
-  const draft = draftOf(form);
-  const balance = totalOf(base.lots);
-  const distributed = distributionTotal(draft);
-  const own = (draft.amount ?? 0) - distributed;
 
   // 選んである人は、選ぶ欄に出さない（Web 版と同じ）
   const chosen = form.distributions.map((d) => d.person.id).join(',');
   const approving = form.approvers.map((a) => a.person.id).join(',');
+
+  // 等級（被配分者の行に出し、配分金額を自動で振り分けるのに使う）。読むのは本人と選んだ被配分者の分だけ。
+  // 読めなかったときは、その被配分者と読み直しの回を覚える（自動振り分けを入れ直すと、読み直す）
+  const [ranks, setRanks] = useState<ReadonlyMap<string, VoucherRank | null>>(() => new Map());
+  const [rankTry, setRankTry] = useState(0);
+  const [rankFailedAt, setRankFailedAt] = useState('');
+  useEffect(() => {
+    if (!chosen) return;
+    let live = true;
+    loadVoucherRanks(session!, [base.me.id, ...chosen.split(',')]).then(
+      (found) => {
+        if (live) setRanks(found);
+      },
+      () => {
+        if (live) setRankFailedAt(`${chosen}#${rankTry}`);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [session, chosen, base.me.id, rankTry]);
+  const rankFailed = chosen !== '' && rankFailedAt === `${chosen}#${rankTry}`;
+  const myRank = ranks.get(base.me.id)?.label;
+
+  // 配分金額は、はじめは等級で自動で振り分ける（金券使用額・被配分者が変わるたびに入れ直す。1,000 円未満は切り捨てて本人の分）。
+  // 配分金額を手で直すと、自動振り分けを止める（そのとき出ていた金額から直せる）
+  const [auto, setAuto] = useState(true);
+  const autoOn = auto && !rankFailed;
+  const autoTexts = autoOn ? autoTextsOf(form, base.me, ranks) : null;
+  /** 出す配分金額の字: 自動なら振り分けた金額（等級を読んでいるあいだは空）、手なら打った字 */
+  const shownText = (d: Distributee) => (autoOn ? (autoTexts?.get(d.person.id) ?? '') : d.text);
+  const draft = draftOf(autoOn ? { ...form, distributions: form.distributions.map((d) => ({ ...d, text: shownText(d) })) } : form);
+  const balance = totalOf(base.lots);
+  const distributed = distributionTotal(draft);
+  const own = (draft.amount ?? 0) - distributed;
+  // 被配分者は、人のほかに、組織（本部・ブロック・チーム）でもまとめて選べる。組織を読めないときは、人だけ
   const search = useCallback(
-    async (text: string) => foundPeople(await searchVoucherPeople(session!, text, { exclude: chosen.split(',') }), base.me),
+    async (text: string) => {
+      const exclude = chosen.split(',');
+      const [people, units] = await Promise.all([
+        searchVoucherPeople(session!, text, { exclude }),
+        searchVoucherUnits(session!, text, { exclude }).catch(() => []),
+      ]);
+      return [...foundUnits(units, text.trim() !== ''), ...foundPeople(people, base.me, units.length > 0)];
+    },
     [session, chosen, base.me],
   );
+  useEffect(() => preloadVoucherUnits(session!), [session]);
   const searchApprover = useCallback(
     async (text: string) => foundPeople(await searchVoucherPeople(session!, text, { role: 'approver', exclude: approving.split(',') }), base.me),
     [session, approving, base.me],
   );
 
-  const addDistributor = (person: VoucherPerson) => {
-    if (person.id === base.me.id) return void notify(INPUT_ERROR, '自身を指定することはできません。');
-    if (form.distributions.some((d) => d.person.id === person.id)) return void notify(INPUT_ERROR, '同じユーザが含まれています。');
-    set({ distributions: [...form.distributions, { person, text: '' }] });
+  // 被配分者は、探す欄でまとめて選ぶ（自分と、もう入っている人は探す欄に出ないが、念のため外す）
+  const addDistributors = (people: VoucherPerson[]) =>
+    setForm((f) => {
+      const have = new Set(f.distributions.map((d) => d.person.id));
+      const added = people.filter((p) => p.id !== base.me.id && !have.has(p.id));
+      return { ...f, distributions: [...f.distributions, ...added.map((person) => ({ person, text: '' }))] };
+    });
+
+  const setDistribution = (who: string, text: string) => {
+    // 自動で振り分けた金額を直したら、自動を止める。ほかの人は、出ていた金額のまま
+    setAuto(false);
+    set({ distributions: form.distributions.map((d) => ({ ...d, text: d.person.id === who ? digitsOnly(text) : shownText(d) })) });
   };
-  const setDistribution = (who: string, text: string) => set({ distributions: form.distributions.map((d) => (d.person.id === who ? { ...d, text: digitsOnly(text) } : d)) });
+  const switchAuto = (on: boolean) => {
+    if (on) {
+      // 等級を読めなかったときは、読み直す
+      if (rankFailed) setRankTry((n) => n + 1);
+      setAuto(true);
+      return;
+    }
+    // 止めるときは、出ていた金額から手で直せるようにする
+    set({ distributions: form.distributions.map((d) => ({ ...d, text: shownText(d) })) });
+    setAuto(false);
+  };
 
   const appendReceipt = (r: Receipt) =>
     setForm((f) => {
@@ -291,12 +390,13 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
           title={`被配分者 ${n + 1}`}
           trailing={<TextButton title="外す" destructive spoken={`${d.person.name}さんを、被配分者から外す`} onPress={() => set({ distributions: form.distributions.filter((x) => x.person.id !== d.person.id) })} />}
         >
-          <Row first label={d.person.name} detail={d.person.dept} />
-          <Field label="配分金額" value={d.text} onChangeText={(t) => setDistribution(d.person.id, t)} keyboardType="number-pad" placeholder="0" unit="円" maxLength={9} />
+          <Row first label={d.person.name} detail={d.person.dept} value={ranks.get(d.person.id)?.label} />
+          <Field label="配分金額" value={shownText(d)} onChangeText={(t) => setDistribution(d.person.id, t)} keyboardType="number-pad" placeholder="0" unit="円" maxLength={9} />
         </Section>
       ))}
-      <Section footer={`配分合計額 ${yen(distributed)}円　申請金額 − 配分合計額 ${yen(own)}円`}>
-        <SearchField first label="被配分者" value="" placeholder="追加" search={search} onPick={addDistributor} hint={PEOPLE_HINT} />
+      <Section footer={distributionFooter({ distributed, own, myRank, count: form.distributions.length, autoOn, rankFailed: auto && rankFailed })}>
+        <SearchField first label="被配分者" value="" placeholder="追加" search={search} onPickMany={addDistributors} hint={DISTRIBUTEE_HINT} />
+        {form.distributions.length > 0 ? <SwitchRow label="等級で自動振り分け" value={autoOn} onValueChange={switchAuto} /> : null}
       </Section>
       {form.approvers.map((a, i) => (
         <Section

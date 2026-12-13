@@ -3,7 +3,6 @@ import { join } from 'path';
 
 import { ICON_NAMES, symbolName } from '../platform/icons';
 import { KNOWN_APPS } from '../myApps/knownApps';
-import { SHORTCUTS } from '../shortcuts/shortcuts';
 
 /** 端末ごとの名前を、使う人が見分けられる形で固定する（入れ替え・綴り違いに気づくため） */
 const EXPECTED: Record<string, { ios: string; android: string }> = {
@@ -34,10 +33,6 @@ const EXPECTED: Record<string, { ios: string; android: string }> = {
   bank: { ios: 'building.columns.fill', android: 'description' },
   heart: { ios: 'heart.fill', android: 'favorite' },
   graduation: { ios: 'graduationcap.fill', android: 'school' },
-  'calendar-clock': { ios: 'calendar.badge.clock', android: 'calendar_month' },
-  timer: { ios: 'timer', android: 'more_time' },
-  'sun-beach': { ios: 'sun.max.fill', android: 'beach_access' },
-  'document-add': { ios: 'doc.text.fill', android: 'post_add' },
   calendar: { ios: 'calendar', android: 'calendar_month' },
   briefcase: { ios: 'briefcase', android: 'work' },
   'document-check': { ios: 'checkmark.rectangle.portrait', android: 'assignment_turned_in' },
@@ -66,8 +61,8 @@ describe('アイコンの名前（src/platform/icons.tsx）', () => {
     }
   });
 
-  it('知っているアプリと近道が使うアイコンは、どれも表にある', () => {
-    const used = [...Object.values(KNOWN_APPS).map((a) => a.icon), ...SHORTCUTS.map((s) => s.icon)];
+  it('知っているアプリが使うアイコンは、どれも表にある', () => {
+    const used = Object.values(KNOWN_APPS).map((a) => a.icon);
     expect(used.length).toBeGreaterThan(0);
     for (const name of used) expect(ICON_NAMES).toContain(name);
   });

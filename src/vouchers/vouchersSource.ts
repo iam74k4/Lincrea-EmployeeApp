@@ -9,6 +9,7 @@
 // 領収書の写真は、選んだときに L-Connec+ の置き場（S3）へ送り、申請には置いた名前を送る（Web 版と同じ）。
 // 審査用のデモは、見本だけを変える（サーバーには何も送らない）。
 // 社員を選ぶときのかなは、EZCraft（勤怠 TiMS）の社員の表から、社員番号で引く（L-Connec+ の社員の一覧には、かながない）。
+// 被配分者をまとめて選ぶ組織（本部・ブロック・チーム）も、EZCraft（勤怠 TiMS）の組織の木と社員の所属から作る。
 import { loadTimsMe, NotInTimsError } from '../attendance/timsSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
@@ -23,6 +24,8 @@ import {
   demoLots,
   demoNewReceipt,
   demoPhotoReceipt,
+  DEMO_RANKS,
+  DEMO_UNITS,
   DEMO_READINGS,
   demoPendingCount,
   demoPeople,
@@ -41,11 +44,15 @@ import type {
   VoucherHistory,
   VoucherLot,
   VoucherPerson,
+  VoucherRank,
   VoucherTransfer,
+  VoucherUnit,
 } from '../models/vouchers';
 import { clearCookies } from '../platform/cookies';
 import { openFile, readBytes, saveIncomingBytes } from '../platform/files';
 import type { PickedPhoto } from '../platform/photos';
+import { fetchEmployeeRanks } from '../server/ezcraft/ranks';
+import { fetchOrgUnits } from '../server/ezcraft/tims/orgUnits';
 import { fetchEmployeeReadings } from '../server/ezcraft/tims/readings';
 import { serverFetch } from '../server/http';
 import { bindAccount, finishSignIn, isCallback, isSignInFrame, isSignInPage, keepSignIn, LConnectSignInRequiredError, signedInOwner, signOut, startSignIn, withEmailHint } from '../server/lconnect/client';
@@ -66,7 +73,7 @@ import {
   sendJudgment,
   sendTransfer,
 } from '../server/lconnect/vouchers';
-import { searchPeople } from './peopleSearch';
+import { searchPeople, searchUnits, type UnitFound } from './peopleSearch';
 import { asksOnline, needsDateReason, needsSoloReason } from './voucherRules';
 import { requestVouchersSignIn, settleVouchersSignIn, vouchersSignInSettled } from './vouchersSignIn';
 
@@ -174,11 +181,75 @@ function readingsOf(session: Session): Promise<ReadonlyMap<string, string>> {
 
 /** 探すときのかな（少しだけ待つ。EZCraft が遅い・止まっているときも、探す結果をすぐ出す） */
 function readingsSoon(session: Session): Promise<ReadonlyMap<string, string>> {
+  return soon(readingsOf(session), NO_READINGS);
+}
+
+/** asked を READINGS_WAIT_MS だけ待つ。間に合わなければ late */
+function soon<T>(asked: Promise<T>, late: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<ReadonlyMap<string, string>>((resolve) => {
-    timer = setTimeout(() => resolve(NO_READINGS), READINGS_WAIT_MS);
+  const wait = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(late), READINGS_WAIT_MS);
   });
-  return Promise.race([readingsOf(session), late]).finally(() => clearTimeout(timer));
+  return Promise.race([asked, wait]).finally(() => clearTimeout(timer));
+}
+
+/** 組織の単位（本部・ブロック・チーム）。ログインしている人ごと・日ごとに一度だけ読む。読めなかったら、そのときを覚える */
+let units: { user: string; day: string; asked: Promise<readonly VoucherUnit[]>; failedAt: number | null } | null = null;
+const NO_UNITS: readonly VoucherUnit[] = [];
+
+/** 組織の単位を読む（読めなければ、まとめて選ぶ行を出さない。しばらくしてから読み直す） */
+function unitsOf(session: Session): Promise<readonly VoucherUnit[]> {
+  const day = todayString();
+  const failed = units?.failedAt ?? null;
+  if (units?.user !== session.username || units.day !== day || (failed !== null && Date.now() - failed > READINGS_RETRY_MS)) {
+    const entry: NonNullable<typeof units> = { user: session.username, day, asked: Promise.resolve(NO_UNITS), failedAt: null };
+    entry.asked = fetchOrgUnits(day).catch((): readonly VoucherUnit[] => {
+      entry.failedAt = Date.now();
+      return NO_UNITS;
+    });
+    units = entry;
+  }
+  return units.asked;
+}
+
+/** 精算申請の入力を開いたときに、組織の単位を読み始めておく（被配分者を探すシートを開いたときに、すぐ出せるように） */
+export function preloadVoucherUnits(session: Session): void {
+  if (!session.demo) void unitsOf(session);
+}
+
+/**
+ * 被配分者をまとめて選ぶ組織（本部・ブロック・チーム）を探す（決まりは src/vouchers/peopleSearch.ts の searchUnits）。
+ * 組織は EZCraft（勤怠 TiMS）の組織の木と社員の所属から作り、選べるのは L-Connec+ の社員の一覧にいる人だけ。
+ * 自分と exclude（選んである人）は入れない。組織を読めなければ、何も出さない（人を一人ずつ選ぶことはできる）
+ */
+export async function searchVoucherUnits(session: Session, text: string, options: { exclude?: readonly string[] } = {}): Promise<UnitFound[]> {
+  if (session.demo) return searchUnits(DEMO_UNITS, demoPeople(), text, { readings: DEMO_READINGS, me: DEMO_VOUCHER_ME, exclude: options.exclude });
+  const [[people, mine], found, readings] = await Promise.all([
+    signedIn(session, () => Promise.all([listMembers('anyone'), myself()]), { sheet: false }),
+    soon(unitsOf(session), NO_UNITS),
+    readingsSoon(session),
+  ]);
+  return searchUnits(found, people, text, { readings, me: mine.person, exclude: options.exclude });
+}
+
+/** 読んだ等級（だれがログインしているときの、いつの日のものか。同じ人は読み直さない） */
+let ranks: { user: string; day: string; byId: Map<string, VoucherRank | null> } | null = null;
+
+/**
+ * 等級（被配分者の配分金額を、等級で振り分ける）。読むのは渡した人（本人と選んだ被配分者）の、今日の等級だけ。
+ * EZCraft の給与の等級の表から、社員番号で引く（L-Connec+ の社員番号は EZCraft と同じ）。等級のない人は null。デモは見本
+ */
+export async function loadVoucherRanks(session: Session, ids: readonly string[]): Promise<ReadonlyMap<string, VoucherRank | null>> {
+  if (session.demo) return new Map(ids.map((id) => [id, DEMO_RANKS.get(id) ?? null]));
+  const day = todayString();
+  if (ranks?.user !== session.username || ranks.day !== day) ranks = { user: session.username, day, byId: new Map() };
+  const known = ranks;
+  const missing = [...new Set(ids)].filter((id) => id && !known.byId.has(id));
+  if (missing.length > 0) {
+    const found = await fetchEmployeeRanks(missing, day);
+    for (const id of missing) known.byId.set(id, found.get(id) ?? null);
+  }
+  return new Map(ids.map((id) => [id, known.byId.get(id) ?? null]));
 }
 
 /** 金券をわたす（lots は入力の画面に出した並び。金額はこの並び） */
@@ -335,13 +406,15 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
 }
 
 /**
- * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた自分と社員のかなを忘れ、出していたシートを閉じる。
+ * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた自分と社員のかな・等級・組織を忘れ、出していたシートを閉じる。
  * 使う人がログアウトしたときは、L-Connec+ からもサインアウトする（更新用のトークンを取り消して消す。Cognito と Microsoft の画面の
  * クッキーは、会議室予約のログアウトと一緒に、端末のクッキーごと消える）。ログインが切れて戻るときは残す（同じ人が入り直したら使う）
  */
 export function forgetVouchers(options: { byUser: boolean }): void {
   settleVouchersSignIn('cancel');
   readings = null;
+  ranks = null;
+  units = null;
   forgetMyself();
   forgetAwsKeys();
   if (options.byUser) void signOut();

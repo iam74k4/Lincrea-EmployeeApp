@@ -5,26 +5,44 @@ import { Children, memo, type ReactNode, useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Badge, Button, Loaded, Note, Row, Section } from '../../components/ui/kit';
-import { dateLabel, type Found } from '../../components/ui/pickers';
+import { dateLabel, type Found, type FoundOne } from '../../components/ui/pickers';
 import type { LoadFailure } from '../../components/ui/useServerData';
 import { sizes, useColors } from '../../core/theme';
 import type { ApplyStatus, ApprovalItem, Receipt, VoucherApply, VoucherHistory, VoucherPerson, VoucherTransfer } from '../../models/vouchers';
 import { Icon } from '../../platform/icons';
 import { useSession } from '../../session/SessionContext';
+import type { UnitFound } from '../../vouchers/peopleSearch';
 import { dayOf, isIncrease, judgmentTone, KIND_LABEL, peopleLabel, signedYen, statusTone, timeOf, yen } from '../../vouchers/voucherRules';
 import { receiptImageUri, usesSampleVouchers, VOUCHERS_SIGN_IN_NEEDED } from '../../vouchers/vouchersSource';
 
 /** 社員を探す欄のヒント */
 export const PEOPLE_HINT = '名前・かな・社員番号・部署で探す';
+/** 被配分者を探す欄のヒント（本部・ブロック・チームの名前でも探せる） */
+export const DISTRIBUTEE_HINT = '名前・かな・社員番号・部署・組織で探す';
 
 /**
  * 探した社員を、選ぶ欄の行にする（並びは searchVoucherPeople のまま: 自分と同じ部署の人が先）。
- * 同じ部署の人とほかの人が両方いれば、「同じ部署」「ほかの部署」の見出しで分ける
+ * 同じ部署の人とほかの人が両方いれば、「同じ部署」「ほかの部署」の見出しで分ける。titled なら、分けないときも「社員」の見出しを付ける
+ * （上に組織の行があるとき、続けて見えないように）
  */
-export function foundPeople(people: readonly VoucherPerson[], me: VoucherPerson): Found<VoucherPerson>[] {
+export function foundPeople(people: readonly VoucherPerson[], me: VoucherPerson, titled = false): FoundOne<VoucherPerson>[] {
   const near = (p: VoucherPerson) => me.dept !== '' && p.dept === me.dept;
   const mixed = people.some(near) && !people.every(near);
-  return people.map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p, group: mixed ? (near(p) ? '同じ部署' : 'ほかの部署') : undefined }));
+  return people.map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p, group: mixed ? (near(p) ? '同じ部署' : 'ほかの部署') : titled ? '社員' : undefined }));
+}
+
+/**
+ * 被配分者をまとめて選ぶ組織を、選ぶ欄の行にする（押すと、その組織の選べる人の全員に印が付く）。
+ * 何も打たないときは自分の所属なので「所属でまとめて選ぶ」、打ったときは「組織でまとめて選ぶ」の見出し
+ */
+export function foundUnits(units: readonly UnitFound[], typed: boolean): Found<VoucherPerson>[] {
+  return units.map(({ unit, members }) => ({
+    key: `unit:${unit.id}`,
+    label: unit.name,
+    detail: `${unit.kind}全員　${members.length}人`,
+    group: typed ? '組織でまとめて選ぶ' : '所属でまとめて選ぶ',
+    members: members.map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p })),
+  }));
 }
 
 export function openApply(id: string) {

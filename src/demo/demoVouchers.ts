@@ -16,7 +16,9 @@ import type {
   VoucherHistory,
   VoucherLot,
   VoucherPerson,
+  VoucherRank,
   VoucherTransfer,
+  VoucherUnit,
 } from '../models/vouchers';
 import { asksOnline, distributionTotal, isOffDay, needsDateReason, needsSoloReason } from '../vouchers/voucherRules';
 import { DEMO_PERSON } from './demoAccount';
@@ -40,6 +42,28 @@ const PEOPLE: VoucherPerson[] = SAMPLE_PEOPLE.map(([id, name, , dept]) => ({ id,
 
 /** 見本の社員のかな（社員番号 → かな） */
 export const DEMO_READINGS: ReadonlyMap<string, string> = new Map(SAMPLE_PEOPLE.map(([id, , kana]) => [id, kana]));
+/** 見本の組織（被配分者をまとめて選ぶとき）。自分は見本チーム・見本ブロック・デモ本部に属する */
+export const DEMO_UNITS: readonly VoucherUnit[] = [
+  { id: 'u-honbu', name: 'デモ本部', kind: '本部', memberIds: ['me', 'p01', 'p02', 'p03', 'p04', 'p05', 'p06', 'p07', 'p08', 'p09', 'p10'] },
+  { id: 'u-block', name: '見本ブロック', kind: 'ブロック', memberIds: ['me', 'p01', 'p03', 'p04', 'p05', 'p07', 'p08', 'p09'] },
+  { id: 'u-team', name: '見本チーム', kind: 'チーム', memberIds: ['me', 'p03', 'p04', 'p07', 'p08'] },
+  { id: 'u-sales', name: '営業チーム', kind: 'チーム', memberIds: ['p01', 'p05', 'p09'] },
+  { id: 'u-admin', name: '管理ブロック', kind: 'ブロック', memberIds: ['p02', 'p06', 'p10'] },
+];
+
+/** 見本の社員の等級（等級で振り分けるとき。p06 は等級なし） */
+export const DEMO_RANKS: ReadonlyMap<string, VoucherRank> = new Map<string, VoucherRank>([
+  ['me', { label: 'AW3', tier: 1, level: 3 }],
+  ['p01', { label: 'SC2', tier: 3, level: 2 }],
+  ['p02', { label: 'OD1', tier: 2, level: 1 }],
+  ['p03', { label: 'SI4', tier: 4, level: 4 }],
+  ['p04', { label: 'SP1', tier: 5, level: 1 }],
+  ['p05', { label: 'AW1', tier: 1, level: 1 }],
+  ['p07', { label: 'OD3', tier: 2, level: 3 }],
+  ['p08', { label: 'AW2', tier: 1, level: 2 }],
+  ['p09', { label: 'SC1', tier: 3, level: 1 }],
+  ['p10', { label: 'SA2', tier: 6, level: 2 }],
+]);
 const byId = (id: string) => PEOPLE.find((p) => p.id === id)!;
 
 /** 自分の申請の承認者（第１承認者は選び直せる。最終承認者は決まっている） */

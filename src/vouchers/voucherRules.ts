@@ -2,7 +2,7 @@
 // 入力の確かめの文は、L-Connec+ の Web 版と同じもの（Web 版の JS から写した）。Web 版で確かめていない決まりは、そう書く。
 import { isNationalHoliday } from '../attendance/attendanceSchedule';
 import { addDays, dateOf, slash } from '../core/calendar';
-import type { ApplyCategory, ApplyDraft, ApplyStatus, Approver, HistoryKind, PeopleRange, TransferDraft, VoucherLot, VoucherPerson } from '../models/vouchers';
+import type { ApplyCategory, ApplyDraft, ApplyStatus, Approver, HistoryKind, PeopleRange, TransferDraft, VoucherLot, VoucherPerson, VoucherRank } from '../models/vouchers';
 
 /** 利用区分（Web 版の選択肢。申請種別ごと） */
 export const USAGES_OF: Record<ApplyCategory, readonly string[]> = {
@@ -113,6 +113,32 @@ export function transferProblem(draft: TransferDraft, lots: readonly VoucherLot[
 /** 配分合計額 */
 export function distributionTotal(draft: Pick<ApplyDraft, 'distributions'>): number {
   return draft.distributions.reduce((sum, d) => sum + d.amount, 0);
+}
+
+/**
+ * 等級で振り分けるときの割合（10 倍した整数。小数の足し算の誤差を出さないため）。アプリだけの決まり（Web 版にはない）。
+ * 段（AW 1・OD 2・…・IA 7）が 1 つ上がるごとに 0.5、段の中の号（1〜5。数が大きいほど上）が 1 つ上がるごとに 0.1 増やす:
+ * AW1 1.0・AW4 1.3・OD1 1.5・SC3 2.2・IA5 4.4。号は 5 までなので、段の中でいちばん上の号でも、次の段の 1 号を越えない。
+ * 段の分からない人（SCR・等級のない人・等級を読めなかった人）は 1.0
+ */
+export function rankWeight(rank: VoucherRank | null | undefined): number {
+  if (!rank || rank.tier === null) return 10;
+  const level = Math.min(Math.max(rank.level, 1), 5);
+  return 10 + (rank.tier - 1) * 5 + (level - 1);
+}
+
+/** 等級で振り分けた配分金額の単位（1,000 円未満は切り捨てる。所有者の決め、2026-12-14） */
+export const SPLIT_UNIT = 1000;
+
+/**
+ * 金券使用額を、本人と被配分者の割合で分けた、被配分者それぞれの配分金額（SPLIT_UNIT 未満は切り捨て）。
+ * 本人の分は「金券使用額 − 配分合計額」なので、切り捨てた端数は本人が持つ
+ */
+export function splitByWeights(amount: number, ownWeight: number, weights: readonly number[]): number[] {
+  const total = ownWeight + weights.reduce((sum, w) => sum + w, 0);
+  if (total <= 0) return weights.map(() => 0);
+  // 割り算は 1 回にする（割り切れるときに、小数の誤差で 1 単位下がらないように）
+  return weights.map((w) => Math.floor((amount * w) / (total * SPLIT_UNIT)) * SPLIT_UNIT);
 }
 
 /** 人数を聞くか（Web 版: 一般の、物品購入でないとき） */

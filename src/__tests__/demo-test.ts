@@ -1,9 +1,8 @@
-// 審査用のデモ（src/demo/）: 決まったユーザー名とパスワードでだけ入る・マイアプリに、作り替えたアプリと近道がすべて出ること。
+// 審査用のデモ（src/demo/）: 決まったユーザー名とパスワードでだけ入る・マイアプリに、作り替えたアプリがすべて出ること。
 import { DEMO_APPS } from '../demo/demoApps';
 import { DEMO_PASSWORD, DEMO_USERNAME, isDemoCredentials, isDemoSession } from '../demo/demoAccount';
 import { KNOWN_APPS } from '../myApps/knownApps';
 import { demoTaxNotice } from '../demo/demoPayslip';
-import { SHORTCUTS } from '../shortcuts/shortcuts';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -27,10 +26,6 @@ test('デモのマイアプリには、アプリの画面があるアプリが�
     .sort();
   expect(DEMO_APPS.map((a) => a.logicName).sort()).toEqual(routed);
   expect(DEMO_APPS.every((a) => a.isAvailable)).toBe(true);
-});
-
-test('近道は、どれもデモのマイアプリにあるアプリのもの（デモでも近道が出る）', () => {
-  for (const s of SHORTCUTS) expect(DEMO_APPS.some((a) => a.logicName === s.app)).toBe(true);
 });
 
 describe('見本の住民税の通知書', () => {

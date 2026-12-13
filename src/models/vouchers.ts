@@ -4,6 +4,19 @@
 /** 社員（金券をわたす相手・申請者・承認者）。id は L-Connec+ の社員番号（bs） */
 export type VoucherPerson = { id: string; name: string; dept: string };
 
+/**
+ * 社員の等級（被配分者の配分金額を、等級で振り分けるのに使う）。label は給与明細と同じ書き方（「SC3」）。
+ * tier は段（AW 1・OD 2・SC 3・SI 4・SP 5・SA 6・IA 7。同じ段に別の名前の等級もある）。段のない等級（SCR など）は null。
+ * level は段の中の号（数が大きいほど上。ないときは 0）
+ */
+export type VoucherRank = { label: string; tier: number | null; level: number };
+
+/**
+ * 被配分者をまとめて選ぶ組織の単位（EZCraft の組織の本部・ブロック・チーム）。
+ * memberIds は、その組織と、その下の組織に属する人の社員番号（ブロックなら、ブロックに直接属する人と、下のチームの人）
+ */
+export type VoucherUnit = { id: string; name: string; kind: '本部' | 'ブロック' | 'チーム'; memberIds: string[] };
+
 /** 有効期限ごとの金券の束（L-Connec+ は、期限の違う金券を別々に持つ） */
 export type VoucherLot = { expire: string; amount: number };
 
