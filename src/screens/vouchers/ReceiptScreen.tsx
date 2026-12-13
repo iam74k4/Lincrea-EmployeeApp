@@ -1,19 +1,20 @@
-// 領収書を大きく見る（申請の詳細・判定から開く）。見本は作り物の領収書を描く。
-// 何枚もあるときは、下の「前へ」「次へ」で替える。
+// 領収書を大きく見る（申請の詳細・判定から開く）。L-Connec+ の領収書は、画像ならこの画面に出し、PDF は端末の標準のプレビューで開く。
+// 審査用のデモは、作り物の領収書を描く。何枚もあるときは、下の「前へ」「次へ」で替える。
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Button, Empty, Loaded, Screen } from '../../components/ui/kit';
 import { useServerData } from '../../components/ui/useServerData';
+import { useWrite } from '../../components/ui/useWrite';
 import { useColors } from '../../core/theme';
+import type { Receipt } from '../../models/vouchers';
 import { useSession } from '../../session/SessionContext';
-import { loadApply } from '../../vouchers/vouchersSource';
-import { Pair, ReceiptPaper } from './voucherParts';
+import { loadApply, openReceiptPdf } from '../../vouchers/vouchersSource';
+import { Pair, ReceiptImage, ReceiptPaper } from './voucherParts';
 
 export function ReceiptScreen({ applyId, index }: { applyId: string; index: number }) {
   const { session } = useSession();
-  const c = useColors();
   const one = useServerData(async (signal) => ({ a: await loadApply(session!, applyId, { signal }) }), [session, applyId]);
   const [at, setAt] = useState(index);
   const receipts = one.data?.a?.receipts ?? [];
@@ -32,22 +33,42 @@ export function ReceiptScreen({ applyId, index }: { applyId: string; index: numb
     >
       <Stack.Screen options={{ title: count > 1 ? `領収書（${shown + 1} / ${count}）` : '領収書' }} />
       <Loaded data={one.data} failure={one.failure} loading={one.loading} onRetry={one.reload}>
-        {() =>
-          receipts[shown] ? (
-            <View style={styles.center}>
-              <ReceiptPaper r={receipts[shown]} />
-              <Text style={[styles.caption, { color: c.textSecondary }]}>見本の領収書です。L-Connec+ と連携すると、添付された画像・PDF を表示します。</Text>
-            </View>
-          ) : (
-            <Empty text="領収書が見つかりませんでした。" />
-          )
-        }
+        {() => (receipts[shown] ? <OneReceipt key={receipts[shown].id} r={receipts[shown]} /> : <Empty text="領収書が見つかりませんでした。" />)}
       </Loaded>
     </Screen>
   );
 }
 
+function OneReceipt({ r }: { r: Receipt }) {
+  const { session } = useSession();
+  const c = useColors();
+  const { width } = useWindowDimensions();
+  const { busy, run } = useWrite();
+  if (r.kind === 'sample') {
+    return (
+      <View style={styles.center}>
+        <ReceiptPaper r={r} />
+        <Text style={[styles.caption, { color: c.textSecondary }]}>見本の領収書です。</Text>
+      </View>
+    );
+  }
+  if (r.pdf) {
+    return (
+      <View style={styles.center}>
+        <Text style={[styles.caption, { color: c.textSecondary }]}>この領収書は PDF です。</Text>
+        <Button title="PDF を開く" busy={busy} onPress={() => void run('領収書', () => openReceiptPdf(session!, r))} />
+      </View>
+    );
+  }
+  const side = width - 32;
+  return (
+    <View style={styles.center}>
+      <ReceiptImage r={r} style={{ width: side, height: side * 1.4, borderRadius: 8 }} fit="contain" />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  center: { alignItems: 'center', gap: 16, paddingTop: 8 },
-  caption: { fontSize: 13, lineHeight: 18, textAlign: 'center', marginHorizontal: 16 },
+  center: { alignItems: 'center', gap: 16, paddingTop: 8, paddingHorizontal: 16 },
+  caption: { fontSize: 13, lineHeight: 18, textAlign: 'center' },
 });

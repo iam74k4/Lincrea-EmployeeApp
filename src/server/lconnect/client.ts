@@ -17,7 +17,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { LCONNECT_API_URL, LCONNECT_AUTH_URL, LCONNECT_CLIENT_ID, LCONNECT_IDP, LCONNECT_URL } from '../../core/config';
-import { serverFetch, textWithin } from '../http';
+import { serverFetch, textWithin, TimeoutError } from '../http';
 import { hostOf, isMicrosoftSignInFrame, isMicrosoftSignInPage, withLoginHint } from '../microsoftSignIn';
 
 /** L-Connec+ にサインインしていない（更新用のトークンがない・切れた）。画面はサインインのシートを出す */
@@ -34,6 +34,13 @@ export class LConnectError extends Error {
     readonly status = 0,
   ) {
     super(message);
+  }
+}
+
+/** 書き込みを送ったが、返事が来なかった（L-Connec+ が受け付けたか分からない）。同じ書き込みを、そのまま送り直さない */
+export class LConnectUnsureError extends Error {
+  constructor() {
+    super('送信できたか確かめられませんでした。金券の画面を読み直して、反映されているか確かめてください。');
   }
 }
 
@@ -348,4 +355,49 @@ export async function getJson<T>(path: string, query: Record<string, string | nu
   if (res.status === 404) return null;
   if (!res.ok) throw new LConnectError(undefined, res.status);
   return jsonOf<T>(text);
+}
+
+/** L-Connec+ が断ったときの文（Web 版も、返事の message をそのまま出す）。なければ決まりの文 */
+function refusalOf(text: string, status: number): LConnectError {
+  try {
+    const message = (JSON.parse(text) as { message?: unknown } | null)?.message;
+    // Web 版と同じく L-Connec+ の文を見せる（日本語の文だけ。英語は API Gateway などの決まりの返事）
+    if (typeof message === 'string' && /[\u3040-\u30ff\u4e00-\u9fff]/.test(message)) return new LConnectError(message.trim(), status);
+  } catch {
+    // 本文が JSON でない（API Gateway の決まりの返事など）
+  }
+  return new LConnectError(undefined, status);
+}
+
+/**
+ * API に書く（POST・PUT LCONNECT_API_URL<path>、本文は JSON）。ID トークンを付け、切れていたら（401）一度だけ替えて送り直す
+ * （401 は API Gateway が手前で断ったもので、L-Connec+ はまだ何もしていない）。L-Connec+ が断ったときは、その文で投げる。
+ * 返事を待ちきれなかったとき（アプリか API Gateway が）は、受け付けたか分からないので、送り直さずに LConnectUnsureError を投げる
+ */
+export async function sendJson<T>(method: 'POST' | 'PUT', path: string, body: unknown): Promise<T | null> {
+  const url = `${LCONNECT_API_URL}${path}`;
+  const payload = JSON.stringify(body);
+  const send = (token: string) =>
+    serverFetch(url, { method, credentials: 'omit', headers: { Authorization: token, Accept: 'application/json', 'Content-Type': 'application/json' }, body: payload }, 30_000);
+  try {
+    let res = await send(await currentIdToken());
+    if (res.status === 401) {
+      idToken = null;
+      res = await send(await renew());
+      if (res.status === 401) throw new LConnectSignInRequiredError();
+    }
+    const text = await textWithin(res);
+    // 504 は API Gateway が L-Connec+ の返事を待ちきれなかったもので、L-Connec+ は受け付けたかもしれない
+    if (res.status === 504) throw new LConnectUnsureError();
+    if (!res.ok) throw refusalOf(text, res.status);
+    return text.trim() ? jsonOf<T>(text) : null;
+  } catch (e) {
+    if (e instanceof TimeoutError) throw new LConnectUnsureError();
+    throw e;
+  }
+}
+
+/** 一時的な AWS の鍵を ID プールでもらうための ID トークン（切れていれば替える。領収書の置き場を読み書きするとき） */
+export function idTokenForAws(): Promise<string> {
+  return currentIdToken();
 }

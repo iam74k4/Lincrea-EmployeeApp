@@ -1,8 +1,8 @@
 // 金券の画面で共通に使う部品: 見本の知らせ・サインインが要るときの表示・状態のしるし・履歴と承認の行・金額の見出し・
 // 申請の中身・領収書・画面を開く道。
 import { router } from 'expo-router';
-import { Children, memo, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Children, memo, type ReactNode, useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Badge, Button, Loaded, Note, Row, Section } from '../../components/ui/kit';
 import { dateLabel } from '../../components/ui/pickers';
@@ -12,7 +12,7 @@ import type { ApplyStatus, ApprovalItem, Receipt, VoucherApply, VoucherHistory, 
 import { Icon } from '../../platform/icons';
 import { useSession } from '../../session/SessionContext';
 import { dayOf, isIncrease, judgmentTone, KIND_LABEL, peopleLabel, signedYen, statusTone, timeOf, yen } from '../../vouchers/voucherRules';
-import { usesSampleVouchers, VOUCHERS_SIGN_IN_NEEDED } from '../../vouchers/vouchersSource';
+import { receiptImageUri, usesSampleVouchers, VOUCHERS_SIGN_IN_NEEDED } from '../../vouchers/vouchersSource';
 
 export function openApply(id: string) {
   router.push({ pathname: '/vouchers/apply', params: { id } });
@@ -188,16 +188,9 @@ export function ApplyBody({ a }: { a: VoucherApply }) {
         <Row first label="領収書合計金額" value={`${yen(a.receiptTotal)}円`} />
         <Row label="入金予定日" value={a.paymentDate ? dateLabel(a.paymentDate) : '—'} />
       </Section>
-      {a.receiptFiles.length > 0 ? (
-        // L-Connec+ の領収書（S3 の画像・PDF）は、まだアプリで出せない
-        <Section title={`領収書（${a.receiptFiles.length}枚）`} footer="領収書の画像は、L-Connec+ の Web 版で確認してください。">
-          <Row first label={`添付 ${a.receiptFiles.length}枚`} />
-        </Section>
-      ) : (
-        <Section title={`領収書（${a.receipts.length}枚）`}>
-          {a.receipts.length > 0 ? <ReceiptThumbs receipts={a.receipts} onOpen={(i) => openReceipt(a.id, i)} /> : <Row first label="添付はありません" />}
-        </Section>
-      )}
+      <Section title={`領収書（${a.receipts.length}枚）`}>
+        {a.receipts.length > 0 ? <ReceiptThumbs receipts={a.receipts} onOpen={(i) => openReceipt(a.id, i)} /> : <Row first label="添付はありません" />}
+      </Section>
       {a.distributions.length > 0 ? (
         <Section title="被配分者">
           {a.distributions.map((d, i) => (
@@ -237,11 +230,19 @@ export function ReceiptThumbs({ receipts, onOpen, trailing }: { receipts: readon
           key={r.id}
           onPress={() => onOpen(i)}
           accessibilityRole="button"
-          accessibilityLabel={`領収書 ${i + 1}、${r.store}、${yen(r.amount)}円を開く`}
+          accessibilityLabel={`領収書 ${i + 1}、${r.kind === 'sample' ? `${r.store}、${yen(r.amount)}円` : r.pdf ? 'PDF' : '画像'}を開く`}
           style={({ pressed }) => [styles.thumb, { backgroundColor: pressed ? c.chipPressed : c.chip }]}
         >
-          <Icon name="receipt" size={24} tintColor={c.textSecondary} />
-          <Text style={[styles.thumbText, { color: c.textSecondary }]} numberOfLines={1}>{`${yen(r.amount)}円`}</Text>
+          {r.kind === 'file' && !r.pdf ? (
+            <ReceiptImage r={r} style={styles.thumbImage} />
+          ) : (
+            <>
+              <Icon name="receipt" size={24} tintColor={c.textSecondary} />
+              <Text style={[styles.thumbText, { color: c.textSecondary }]} numberOfLines={1}>
+                {r.kind === 'sample' ? `${yen(r.amount)}円` : 'PDF'}
+              </Text>
+            </>
+          )}
         </Pressable>
       ))}
       {trailing}
@@ -249,8 +250,32 @@ export function ReceiptThumbs({ receipts, onOpen, trailing }: { receipts: readon
   );
 }
 
-/** 領収書の絵（見本は、作り物の領収書を描く。L-Connec+ につないだら、S3 の画像・PDF を出す） */
-export function ReceiptPaper({ r }: { r: Receipt }) {
+/**
+ * L-Connec+ の領収書の画像（選んだばかりなら端末の写真、ほかは置き場の 15 分だけ使える URL を作って出す）。
+ * 出せないときは、領収書のしるし
+ */
+export function ReceiptImage({ r, style, fit = 'cover' }: { r: Extract<Receipt, { kind: 'file' }>; style: object; fit?: 'cover' | 'contain' }) {
+  const { session } = useSession();
+  const c = useColors();
+  const [uri, setUri] = useState<string | null>(r.local);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (r.local || !session) return;
+    let live = true;
+    receiptImageUri(session, r).then(
+      (u) => live && setUri(u),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [session, r]);
+  if (failed || !uri) return <View style={[style, styles.imageWait]}>{failed ? <Icon name="receipt" size={24} tintColor={c.textSecondary} /> : null}</View>;
+  return <Image source={{ uri }} style={style} resizeMode={fit} onError={() => setFailed(true)} accessibilityIgnoresInvertColors />;
+}
+
+/** 見本の領収書の絵（作り物の領収書を描く） */
+export function ReceiptPaper({ r }: { r: Extract<Receipt, { kind: 'sample' }> }) {
   return (
     <View style={styles.paper} accessible accessibilityLabel={`領収書。${r.store}、${dateLabel(r.date)}、${yen(r.amount)}円、${r.note}`}>
       <Text style={styles.paperTitle}>領 収 書</Text>
@@ -307,6 +332,8 @@ const styles = StyleSheet.create({
   thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 12, paddingHorizontal: 16 },
   thumb: { width: 72, height: 88, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 6 },
   thumbText: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  thumbImage: { width: 72, height: 88, borderRadius: 10 },
+  imageWait: { alignItems: 'center', justifyContent: 'center' },
   paper: { width: 300, backgroundColor: '#FBFAF6', borderRadius: 4, borderWidth: 1, borderColor: '#D9D5CA', paddingHorizontal: 24, paddingTop: 28, paddingBottom: 32, gap: 10 },
   paperTitle: { textAlign: 'center', fontSize: 24, fontWeight: '600', color: PAPER_INK },
   paperLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', borderBottomWidth: 1, borderBottomColor: PAPER_INK, paddingBottom: 4, marginTop: 12 },

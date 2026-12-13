@@ -2,10 +2,13 @@
 // 入力の確かめの文は、L-Connec+ の Web 版と同じもの（Web 版の JS から写した）。Web 版で確かめていない決まりは、そう書く。
 import { isNationalHoliday } from '../attendance/attendanceSchedule';
 import { addDays, dateOf, slash } from '../core/calendar';
-import type { ApplyDraft, ApplyStatus, HistoryKind, PeopleRange, TransferDraft, VoucherLot, VoucherPerson } from '../models/vouchers';
+import type { ApplyCategory, ApplyDraft, ApplyStatus, Approver, HistoryKind, PeopleRange, TransferDraft, VoucherLot, VoucherPerson } from '../models/vouchers';
 
-/** 利用区分（Web 版の選択肢。申請種別が一般のとき） */
-export const USAGES = ['飲食・差入', '物品購入', 'ゴルフ', 'レジャー', '凛カップ景品'] as const;
+/** 利用区分（Web 版の選択肢。申請種別ごと） */
+export const USAGES_OF: Record<ApplyCategory, readonly string[]> = {
+  一般: ['飲食・差入', '物品購入', 'ゴルフ', 'レジャー'],
+  社内交際費: ['凛カップ景品', 'LMO', '祀'],
+};
 
 /** 人数の選択肢（Web 版と同じ） */
 export const PEOPLE_RANGES: readonly Exclude<PeopleRange, ''>[] = ['1〜5', '6〜10', '11〜'];
@@ -117,9 +120,9 @@ export function asksPeople(draft: Pick<ApplyDraft, 'category' | 'usage'>): boole
   return draft.category === '一般' && draft.usage !== '物品購入';
 }
 
-/** リアル/オンラインを聞くか（Web 版: 一般の、飲食・差入とレジャー） */
+/** リアル/オンラインを聞くか（Web 版: 一般の飲食・差入とレジャー、社内交際費のすべて） */
 export function asksOnline(draft: Pick<ApplyDraft, 'category' | 'usage'>): boolean {
-  return draft.category === '一般' && (draft.usage === '飲食・差入' || draft.usage === 'レジャー');
+  return draft.category === '社内交際費' || draft.usage === '飲食・差入' || draft.usage === 'レジャー';
 }
 
 /** 使用日の理由が要るか（Web 版: 一般の飲食・差入で、使用日が土日祝日） */
@@ -155,11 +158,22 @@ export function applyProblem(draft: ApplyDraft, balance: number): string | null 
   if (draft.receiptTotal === null) return '領収書合計金額は数値を入力してください。';
   if (draft.receiptTotal === 0) return '領収書合計金額は０より大きい値を入力してください。';
   if (draft.receipts.length > MAX_RECEIPTS) return '領収書は最大２０枚まで添付できます。';
+  if (draft.approvers.length === 0) return '承認者情報を入力してください。';
   if (draft.distributions.some((d) => d.amount === 0)) return '配分金額は０より大きい値を入力してください。';
   if (draft.receiptTotal < draft.amount) return '金券使用額は、領収書の合計金額以下にしてください。';
   const own = draft.amount - distributionTotal(draft);
   if (own < 0) return '配分合計額は、金券使用額以下にしてください。';
   if (own > balance) return '所有金券が足りません。';
+  return null;
+}
+
+/** 第１承認者を足せる人数（Web 版と同じ） */
+export const MAX_FIRST_APPROVERS = 3;
+
+/** 承認者に選んでよいか（自分・もう入っている人は選ばない） */
+export function approverProblem(person: VoucherPerson, me: VoucherPerson, approvers: readonly Approver[]): string | null {
+  if (person.id === me.id) return '自身を指定することはできません。';
+  if (approvers.some((a) => a.person.id === person.id)) return '同じユーザが含まれています。';
   return null;
 }
 

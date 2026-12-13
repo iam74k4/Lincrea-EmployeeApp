@@ -5,8 +5,9 @@
 // 端末に残すサインイン（更新用のトークン）は、だれの（EZCraft のログインの人の）ものかと一緒に持ち、別の人が使うときは読まずに取り消す。
 // サインインのあとは、入ったのが EZCraft にログインしている人か（勤怠の社員の表のメールアドレス）を確かめてから残す。
 //
-// 書き込み（金券をわたす・精算申請・判定）は、まだ L-Connec+ につないでいない。見本（審査用のデモ）だけが書け、
-// ほかの人には画面が入口を出さない（canWriteVouchers）。
+// 書き込み（金券をわたす・精算申請・判定）も L-Connec+ に送る（Web 版と同じ口・同じ本文。src/server/lconnect/vouchers.ts）。
+// 領収書の写真は、選んだときに L-Connec+ の置き場（S3）へ送り、申請には置いた名前を送る（Web 版と同じ）。
+// 審査用のデモは、見本だけを変える（サーバーには何も送らない）。
 import { loadTimsMe } from '../attendance/timsSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
@@ -28,6 +29,7 @@ import {
 import type {
   ApplyDraft,
   ApprovalItem,
+  Approver,
   BankAccount,
   Judgment,
   Receipt,
@@ -39,8 +41,27 @@ import type {
   VoucherTransfer,
 } from '../models/vouchers';
 import { clearCookies } from '../platform/cookies';
+import { openFile, readBytes, saveIncomingBytes } from '../platform/files';
+import type { PickedPhoto } from '../platform/photos';
+import { serverFetch } from '../server/http';
 import { bindAccount, finishSignIn, isCallback, isSignInFrame, isSignInPage, keepSignIn, LConnectSignInRequiredError, signedInOwner, signOut, startSignIn, withEmailHint } from '../server/lconnect/client';
-import { fetchApply, fetchApprovals, fetchHistory, fetchLots, fetchPendingCount, fetchTransfer, forgetMyself, myself } from '../server/lconnect/vouchers';
+import { forgetAwsKeys, putReceipt, receiptUrl } from '../server/lconnect/receipts';
+import {
+  fetchApply,
+  fetchApprovals,
+  fetchHistory,
+  fetchLots,
+  fetchPendingCount,
+  fetchRoute,
+  fetchTransfer,
+  forgetMyself,
+  myself,
+  searchMembers,
+  sendApply,
+  sendJudgment,
+  sendTransfer,
+} from '../server/lconnect/vouchers';
+import { asksOnline, needsDateReason, needsSoloReason } from './voucherRules';
 import { requestVouchersSignIn, settleVouchersSignIn, vouchersSignInSettled } from './vouchersSignIn';
 
 type Options = { signal?: AbortSignal };
@@ -50,13 +71,10 @@ export function usesSampleVouchers(session: Session): boolean {
   return !!session.demo;
 }
 
-/** 金券をわたす・精算申請・判定ができるか。L-Connec+ への書き込みは、まだつないでいないので、見本（デモ）だけ */
-export function canWriteVouchers(session: Session): boolean {
-  return !!session.demo;
+/** 金券をわたす・精算申請・判定ができるか（L-Connec+ にも、見本にも書ける） */
+export function canWriteVouchers(_session: Session): boolean {
+  return true;
 }
-
-/** 書き込みがまだつながっていないときの文（入口は出さないので、ふつうは出ない） */
-const NOT_CONNECTED = 'アプリからの金券の受け渡し・申請・判定には、まだ対応していません。L-Connec+ の Web 版をご利用ください。';
 
 export type VoucherHome = { me: VoucherPerson; lots: VoucherLot[]; pending: number; history: VoucherHistory[] };
 
@@ -87,41 +105,71 @@ export async function loadApprovals(session: Session, decided: boolean, options:
   return signedIn(session, () => fetchApprovals(decided, options));
 }
 
-/** 金券をわたす・申請の入力に要るもの: 所有金券・自分・承認者・振込先口座 */
-export type VoucherFormBase = { me: VoucherPerson; lots: VoucherLot[]; approvers: { first: VoucherPerson | null; final: VoucherPerson }; bankAccounts: BankAccount[] };
+/**
+ * 金券をわたす・申請の入力に要るもの: 自分・所有金券・承認者（L-Connec+ の承認の経路）・選べる振込先口座と、初めに選んでおく口座
+ */
+export type VoucherFormBase = { me: VoucherPerson; lots: VoucherLot[]; approvers: Approver[]; bankAccounts: BankAccount[]; bankAccount: BankAccount };
 
-export async function loadVoucherFormBase(session: Session, _options: Options = {}): Promise<VoucherFormBase> {
-  if (!session.demo) throw new Error(NOT_CONNECTED);
-  return { me: DEMO_VOUCHER_ME, lots: demoLots(), approvers: demoApprovers(), bankAccounts: ['給与口座'] };
+export async function loadVoucherFormBase(session: Session, options: Options = {}): Promise<VoucherFormBase> {
+  if (session.demo) return { me: DEMO_VOUCHER_ME, lots: demoLots(), approvers: demoApprovers(), bankAccounts: ['給与口座'], bankAccount: '給与口座' };
+  return signedIn(session, async () => {
+    const [me, lots, approvers] = await Promise.all([myself(), fetchLots(options), fetchRoute()]);
+    return { me: me.person, lots, approvers, bankAccounts: me.bankAccounts, bankAccount: me.defaultBankAccount };
+  });
 }
 
-/** 社員を名前・部署で探す（わたす相手・被配分者・第１承認者を選ぶ） */
-export async function searchVoucherPeople(session: Session, text: string, _signal?: AbortSignal): Promise<VoucherPerson[]> {
-  return session.demo ? demoSearchPeople(text) : [];
+/**
+ * 社員を名前・部署で探す（わたす相手・被配分者・第１承認者を選ぶ）。role が approver なら、Web 版と同じく、承認者に選べる職位の人だけ
+ */
+export async function searchVoucherPeople(session: Session, text: string, _signal?: AbortSignal, role: 'anyone' | 'approver' = 'anyone'): Promise<VoucherPerson[]> {
+  if (session.demo) return demoSearchPeople(text);
+  return signedIn(session, () => searchMembers(text, role));
 }
 
 /** 金券をわたす（lots は入力の画面に出した並び。金額はこの並び） */
 export async function giveVouchers(session: Session, draft: TransferDraft, lots: readonly VoucherLot[]): Promise<void> {
-  if (!session.demo) throw new Error(NOT_CONNECTED);
-  demoGive(draft, lots);
+  if (session.demo) return demoGive(draft, lots);
+  await signedIn(session, () => sendTransfer(draft, lots));
 }
 
-/** 金券精算を申請する */
+/** 金券精算を申請する（領収書は、選んだときに置き場へ送ってある） */
 export async function submitApply(session: Session, draft: ApplyDraft): Promise<void> {
-  if (!session.demo) throw new Error(NOT_CONNECTED);
-  demoSubmitApply(draft);
+  if (session.demo) return demoSubmitApply(draft);
+  const needs = { dateReason: needsDateReason(draft), soloReason: needsSoloReason(draft), online: asksOnline(draft) };
+  await signedIn(session, () => sendApply(draft, needs));
 }
 
 /** 申請を判定する（承認・差し戻し） */
 export async function judgeApply(session: Session, id: string, judgment: Judgment, comment: string): Promise<void> {
-  if (!session.demo) throw new Error(NOT_CONNECTED);
-  demoJudge(id, judgment, comment);
+  if (session.demo) return demoJudge(id, judgment, comment);
+  await signedIn(session, () => sendJudgment(id, judgment, comment));
 }
 
-/** 領収書を足す（見本: 作り物の領収書。写真・ファイルの選択と S3 への送りは、書き込みをつなぐときに作る） */
-export async function addReceipt(session: Session, date: string, amount: number): Promise<Receipt> {
-  if (!session.demo) throw new Error(NOT_CONNECTED);
+/** 見本の領収書を足す（審査用のデモ: 作り物の領収書。写真は選ばない） */
+export function addSampleReceipt(date: string, amount: number): Receipt {
   return demoNewReceipt(date, amount);
+}
+
+/** 選んだ写真を領収書として L-Connec+ の置き場へ送る（送った名前を申請に入れる）。この端末の写真は、画面の見本に使う */
+export async function addReceiptPhoto(session: Session, photo: PickedPhoto): Promise<Receipt> {
+  const bytes = await readBytes(photo.uri);
+  const id = await signedIn(session, () => putReceipt(bytes, photo.mime));
+  return { kind: 'file', id, pdf: false, local: photo.uri };
+}
+
+/** 領収書の画像を見る URL（選んだばかりなら、この端末の写真。L-Connec+ の領収書は、15 分だけ使える URL） */
+export async function receiptImageUri(session: Session, receipt: Extract<Receipt, { kind: 'file' }>): Promise<string> {
+  if (receipt.local) return receipt.local;
+  return signedIn(session, () => receiptUrl(receipt.id));
+}
+
+/** PDF の領収書を、端末の標準のプレビューで見せる（一時的な場所に置いて開く） */
+export async function openReceiptPdf(session: Session, receipt: Extract<Receipt, { kind: 'file' }>): Promise<void> {
+  const url = await receiptImageUri(session, receipt);
+  const res = await serverFetch(url, { credentials: 'omit' }, 60_000);
+  if (!res.ok) throw new Error('領収書を開けませんでした。しばらくしてから再度お試しください。');
+  const file = await saveIncomingBytes(new Uint8Array(await res.arrayBuffer()), receipt.id);
+  await openFile(file, '領収書', 'application/pdf');
 }
 
 // ---- サインイン ----
@@ -192,6 +240,7 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
   await bindAccount(session.username);
   await finishSignIn(session.username, url);
   forgetMyself();
+  forgetAwsKeys();
   try {
     const [found, expected] = await Promise.all([myself(), expectedEmail(session)]);
     if (expected && found.email && found.email.toLowerCase() !== expected) throw new Error(WRONG_ACCOUNT);
@@ -211,6 +260,7 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
 export function forgetVouchers(options: { byUser: boolean }): void {
   settleVouchersSignIn('cancel');
   forgetMyself();
+  forgetAwsKeys();
   if (options.byUser) void signOut();
 }
 
@@ -222,6 +272,7 @@ export async function vouchersBeforeLogin(username: string): Promise<void> {
   const owner = await signedInOwner();
   if (owner === null || owner === username) return;
   forgetMyself();
+  forgetAwsKeys();
   await signOut();
   await clearCookies();
 }

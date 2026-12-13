@@ -25,3 +25,12 @@ export const LCONNECT_AUTH_URL = 'https://prd-lincrea-portal-domain.auth.ap-nort
 /** L-Connec+ の Cognito のクライアント（Web 版と同じ。秘密の鍵はない）と、Microsoft へ送る IdP の名前 */
 export const LCONNECT_CLIENT_ID = '42kusuhric4mjid8577ih8nndj';
 export const LCONNECT_IDP = 'AzureAD-SAML';
+
+/**
+ * L-Connec+ の領収書の置き場（Web 版と同じ）。Cognito のユーザープールの ID トークンを ID プールで一時的な AWS の鍵に替え、
+ * S3 のバケットの public/ の下に読み書きする（src/server/lconnect/receipts.ts）
+ */
+export const LCONNECT_REGION = 'ap-northeast-1';
+export const LCONNECT_USER_POOL_ID = 'ap-northeast-1_OLGWMIMTi';
+export const LCONNECT_IDENTITY_POOL_ID = 'ap-northeast-1:d6d85ddf-7549-4a26-b764-57b70f869cc8';
+export const LCONNECT_RECEIPT_BUCKET = 'prd-lincrea-portal-receipt-storage';

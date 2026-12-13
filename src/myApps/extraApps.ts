@@ -24,8 +24,8 @@ export const ROOMS_APP: MyApp = extra('CoCoToru', '会議室予約', 'CoCoToru �
 export const VOUCHERS_APP: MyApp = extra('LConnecPlus', '金券', 'L-Connec+ の金券');
 
 /**
- * 金券を一覧に出すか。L-Connec+ は読むだけつないだ（わたす・申請・判定は、まだ見本〔審査用のデモ〕だけ）ので、
- * 開発中のビルド（シミュレーターなど）だけに出す。TestFlight・Google Play のビルドでは出さない。書き込みもつないだら、どのビルドにも出す
+ * 金券を一覧に出すか。L-Connec+ の書き込み（わたす・申請・判定・領収書）は、まだ本物で一度も送って確かめていないので、
+ * 開発中のビルド（シミュレーターなど）だけに出す。TestFlight・Google Play のビルドでは出さない。確かめたら、どのビルドにも出す
  */
 export const VOUCHERS_LISTED = __DEV__;
 

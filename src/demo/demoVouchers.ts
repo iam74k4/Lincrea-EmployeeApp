@@ -9,6 +9,7 @@ import type {
   ApplyStatus,
   ApprovalItem,
   ApprovalStep,
+  Approver,
   Judgment,
   Receipt,
   TransferDraft,
@@ -72,7 +73,7 @@ function saturdayBefore(day: string): string {
   return d;
 }
 
-const receipt = (store: string, date: string, amount: number, note: string): Receipt => ({ id: newId('r'), store, date, amount, note });
+const receipt = (store: string, date: string, amount: number, note: string): Receipt => ({ kind: 'sample', id: newId('r'), store, date, amount, note });
 
 /** 判定の段の結果（見本の書き方）→ L-Connec+ の判定の名前（まだ回ってこない段は空） */
 type Result = 'approved' | 'waiting' | 'rejected' | 'none';
@@ -80,7 +81,7 @@ const JUDGMENT: Record<Result, string> = { approved: '承認', waiting: '未判�
 
 const step = (label: string, approver: VoucherPerson | null, result: Result, at: string | null = null, comment = ''): ApprovalStep => ({ label, approver, judgment: JUDGMENT[result], at, comment });
 
-function apply(fields: Omit<VoucherApply, 'id' | 'applyNo' | 'paymentDate' | 'distributions' | 'useDateReason' | 'soloReason' | 'note' | 'online' | 'myTurn' | 'receiptFiles'> & Partial<VoucherApply>): VoucherApply {
+function apply(fields: Omit<VoucherApply, 'id' | 'applyNo' | 'paymentDate' | 'distributions' | 'useDateReason' | 'soloReason' | 'note' | 'online' | 'myTurn'> & Partial<VoucherApply>): VoucherApply {
   const id = fields.id ?? newId('a');
   return {
     applyNo: `K-12345-${String(10000000 + nextId * 7919).slice(-8)}`,
@@ -92,7 +93,6 @@ function apply(fields: Omit<VoucherApply, 'id' | 'applyNo' | 'paymentDate' | 'di
     // リアル/オンラインは、一般の飲食・差入とレジャーだけ（Web 版と同じ）
     online: fields.category === '一般' && (fields.usage === '飲食・差入' || fields.usage === 'レジャー') ? false : null,
     myTurn: false,
-    receiptFiles: [],
     ...fields,
     id,
   };
@@ -307,9 +307,12 @@ export function demoSearchPeople(text: string): VoucherPerson[] {
   return PEOPLE.filter((p) => matchesWords([p.name, p.dept], text));
 }
 
-/** 申請の入力に入れておく承認者（第１承認者は選び直せる） */
-export function demoApprovers(): { first: VoucherPerson; final: VoucherPerson } {
-  return { first: FIRST, final: FINAL };
+/** 申請の入力に入れておく承認者（L-Connec+ の承認の経路の見本。第１承認者は選び直せる） */
+export function demoApprovers(): Approver[] {
+  return [
+    { role: 'first', person: FIRST, route: '第１承認' },
+    { role: 'final', person: FINAL, route: '最終承認' },
+  ];
 }
 
 /** 金券をわたす（相手ごと・有効期限ごとに 1 件。lots は画面に出した並び） */
@@ -357,7 +360,7 @@ export function demoSubmitApply(draft: ApplyDraft) {
     receiptTotal: draft.receiptTotal ?? 0,
     receipts: draft.receipts,
     distributions: draft.distributions,
-    steps: [...(draft.firstApprover ? [step('第１承認', draft.firstApprover, 'waiting')] : []), step('最終承認', FINAL, draft.firstApprover ? 'none' : 'waiting'), step('総務承認', null, 'none')],
+    steps: [...draft.approvers.map((ap, i) => step(ap.route, ap.person, i === 0 ? 'waiting' : 'none')), step('総務承認', null, 'none')],
   });
   s.applies.set(a.id, a);
   s.history.push({ id: newId('h'), kind: 'apply', amount: a.amount, contents: a.usage, at: a.createdAt, status: a.status, detailId: a.id });
@@ -377,7 +380,7 @@ export function demoJudge(id: string, judgment: Judgment, comment: string) {
   s.decided = [id, ...s.decided];
 }
 
-/** 見本の領収書を 1 枚つくる（申請の入力で「追加」を押したとき。写真の選択は、L-Connec+ につなぐときに作る） */
+/** 見本の領収書を 1 枚つくる（審査用のデモで、申請の入力の「追加」を押したとき。写真は選ばない） */
 export function demoNewReceipt(date: string, amount: number): Receipt {
   return receipt('見本の店', date, amount, 'お品代として');
 }

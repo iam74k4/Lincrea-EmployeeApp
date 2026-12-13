@@ -9,14 +9,19 @@ const mockReplies: Reply[] = [];
 const mockCalls: { url: string; init: { method?: string; headers?: Record<string, string>; body?: string; credentials?: string } }[] = [];
 const mockKeychain = new Map<string, string>();
 
-jest.mock('../server/http', () => ({
-  serverFetch: jest.fn(async (url: string, init: never) => {
-    mockCalls.push({ url, init });
-    const r = mockReplies.shift() ?? { status: 500, body: '' };
-    return { status: r.status, ok: r.status >= 200 && r.status < 300, text: async () => r.body };
-  }),
-  textWithin: (res: { text(): Promise<string> }) => res.text(),
-}));
+jest.mock('../server/http', () => {
+  class TimeoutError extends Error {}
+  return {
+    TimeoutError,
+    serverFetch: jest.fn(async (url: string, init: never) => {
+      mockCalls.push({ url, init });
+      const r = mockReplies.shift() ?? { status: 500, body: '' };
+      if (r.status === 0) throw new TimeoutError('timeout');
+      return { status: r.status, ok: r.status >= 200 && r.status < 300, text: async () => r.body };
+    }),
+    textWithin: (res: { text(): Promise<string> }) => res.text(),
+  };
+});
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
   getItemAsync: jest.fn(async (key: string) => mockKeychain.get(key) ?? null),
@@ -175,9 +180,70 @@ describe('サインインとトークン', () => {
   });
 });
 
+describe('書き込み', () => {
+  async function signedIn() {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const client = freshClient();
+    reply(200, tokens('id-1'));
+    return client;
+  }
+
+  it('ID トークンを付けて JSON で送る。返事が空なら null', async () => {
+    const client = await signedIn();
+    reply(200, '');
+    expect(await client.sendJson('PUT', '/money-ticket/apply/a1/judgment', { judgment: 'APPROVAL', comment: '' })).toBeNull();
+    const sent = mockCalls[1];
+    expect(sent.url).toBe('https://f31d4jzwni.execute-api.ap-northeast-1.amazonaws.com/money-ticket/apply/a1/judgment');
+    expect(sent.init).toMatchObject({ method: 'PUT', credentials: 'omit', body: '{"judgment":"APPROVAL","comment":""}' });
+    expect(sent.init.headers).toMatchObject({ Authorization: 'id-1', 'Content-Type': 'application/json' });
+  });
+
+  it('401 は手前で断られたもので、トークンを替えて一度だけ送り直す', async () => {
+    const client = await signedIn();
+    reply(401, { message: 'Unauthorized' });
+    reply(200, tokens('id-2'));
+    reply(200, { ok: true });
+    expect(await client.sendJson('POST', '/money-ticket/transfer', [])).toEqual({ ok: true });
+    expect(mockCalls.filter((c) => c.url.endsWith('/money-ticket/transfer')).map((c) => c.init.headers?.Authorization)).toEqual(['id-1', 'id-2']);
+  });
+
+  it('断られたら L-Connec+ の文（日本語のときだけ）。英語の決まりの返事は、アプリの文', async () => {
+    const client = await signedIn();
+    reply(400, { statusCode: 400, message: '所有金券が不足しています。' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: '所有金券が不足しています。', status: 400 });
+    reply(500, { message: 'Internal server error' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: 'L-Connec+ で処理できませんでした。しばらくしてから再度お試しください。', status: 500 });
+  });
+
+  it('返事を待ちきれなかったら、送り直さずに「確かめられなかった」', async () => {
+    const client = await signedIn();
+    reply(0);
+    await expect(client.sendJson('POST', '/money-ticket/apply', {})).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    reply(504, { message: 'Endpoint request timed out' });
+    await expect(client.sendJson('POST', '/money-ticket/apply', {})).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    expect(mockCalls.filter((c) => c.url.endsWith('/money-ticket/apply'))).toHaveLength(2);
+  });
+});
+
 describe('返事をアプリの形にする', () => {
   it('自分（社員番号がなければ作りが変わった）', () => {
-    expect(meOf({ bs: '012345', name: '見本 太郎', dept: '見本部', email: 'taro@example.com' })).toEqual({ person: { id: '012345', name: '見本 太郎', dept: '見本部' }, email: 'taro@example.com' });
+    expect(meOf({ bs: '012345', name: '見本 太郎', dept: '見本部', email: 'taro@example.com' })).toEqual({
+      person: { id: '012345', name: '見本 太郎', dept: '見本部' },
+      email: 'taro@example.com',
+      deptCode: '',
+      position: '',
+      bankAccounts: ['給与口座'],
+      defaultBankAccount: '給与口座',
+    });
+    // その他口座が使える人（available_bank_account が "1"）は、初めに選ぶ口座も L-Connec+ のまま
+    expect(meOf({ bs: '012345', dept_code: '0100', position: '1020', available_bank_account: '1', default_bank_account: '1' })).toMatchObject({
+      deptCode: '0100',
+      position: '1020',
+      bankAccounts: ['給与口座', 'その他口座'],
+      defaultBankAccount: 'その他口座',
+    });
+    // 使えない口座が既定になっていたら、給与口座
+    expect(meOf({ bs: '012345', available_bank_account: '0', default_bank_account: '1' }).defaultBankAccount).toBe('給与口座');
     expect(() => meOf({ name: '見本 太郎' })).toThrow();
   });
 
@@ -238,7 +304,11 @@ describe('返事をアプリの形にする', () => {
       ],
     };
     const a = applyOf(raw, '000009');
-    expect(a).toMatchObject({ id: 'a1', mine: false, myTurn: true, people: '6〜10', online: false, receiptFiles: ['k1.jpg', 'k2.pdf'], paymentDate: null, createdAt: '2026-12-11 18:05' });
+    expect(a).toMatchObject({ id: 'a1', mine: false, myTurn: true, people: '6〜10', online: false, paymentDate: null, createdAt: '2026-12-11 18:05' });
+    expect(a.receipts).toEqual([
+      { kind: 'file', id: 'k1.jpg', pdf: false, local: null },
+      { kind: 'file', id: 'k2.pdf', pdf: true, local: null },
+    ]);
     expect(a.distributions.map((d) => [d.person.name, d.amount, d.judgment])).toEqual([
       ['見本 花子', 4000, '承認'],
       ['見本 次郎', 2000, '承認'],

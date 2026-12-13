@@ -62,6 +62,14 @@
       "expo-router",
       "expo-sharing",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "金券の精算申請に、領収書の写真を添付するために使います。",
+          "cameraPermission": "金券の精算申請に、領収書を撮影して添付するために使います。",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-local-authentication",
         {
           "faceIDPermission": "Face ID でログインするために使います。"

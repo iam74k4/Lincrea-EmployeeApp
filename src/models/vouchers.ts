@@ -35,8 +35,13 @@ export type ApplyCategory = '一般' | '社内交際費';
 /** 人数（L-Connec+ の選択肢。物品購入などで聞かないときは空） */
 export type PeopleRange = '1〜5' | '6〜10' | '11〜' | '';
 
-/** 領収書（画像か PDF。L-Connec+ では S3 に置かれる。見本は作り物の領収書） */
-export type Receipt = { id: string; store: string; date: string; amount: number; note: string };
+/**
+ * 領収書。L-Connec+ の領収書は、S3 に置いた画像か PDF（file。id は置き場の名前、local はこの端末で選んだばかりの写真）。
+ * 見本（審査用のデモ）は、絵で描く作り物の領収書（sample）
+ */
+export type Receipt =
+  | { kind: 'file'; id: string; pdf: boolean; local: string | null }
+  | { kind: 'sample'; id: string; store: string; date: string; amount: number; note: string };
 
 /**
  * 承認の段（L-Connec+ の判定者のうち、第１承認・最終承認。見本は総務承認も）。
@@ -91,10 +96,7 @@ export type VoucherApply = {
   /** 金券使用額 */
   amount: number;
   receiptTotal: number;
-  /** 領収書（見本の作り物） */
   receipts: Receipt[];
-  /** 領収書の画像・PDF の S3 のキー（L-Connec+。アプリではまだ画像を出せない） */
-  receiptFiles: string[];
   /** 入金予定日（決まるまで null） */
   paymentDate: string | null;
   distributions: Distribution[];
@@ -135,6 +137,12 @@ export type TransferDraft = {
 /** 振込先口座 */
 export type BankAccount = '給与口座' | 'その他口座';
 
+/**
+ * 承認者（申請の承認の経路）。L-Connec+ が決める経路（第１承認者・最終承認者）に、第１承認者を足せる（Web 版と同じく 3 人まで。
+ * 足した人は前に並ぶ）。最終承認者は外せない。route は L-Connec+ の経路の名前（画面の見出し）
+ */
+export type Approver = { role: 'first' | 'final'; person: VoucherPerson; route: string };
+
 export type ApplyDraft = {
   category: ApplyCategory;
   amount: number | null;
@@ -149,8 +157,9 @@ export type ApplyDraft = {
   note: string;
   receiptTotal: number | null;
   receipts: Receipt[];
+  /** 本人のほかの被配分者（本人の分は、金券使用額 − 配分合計額） */
   distributions: Distribution[];
-  firstApprover: VoucherPerson | null;
+  approvers: Approver[];
 };
 
 /** 判定（承認か、差し戻しか） */

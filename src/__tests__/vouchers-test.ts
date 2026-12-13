@@ -56,9 +56,9 @@ function applyDraft(patch: Partial<ApplyDraft> = {}): ApplyDraft {
     online: false,
     note: '',
     receiptTotal: 5400,
-    receipts: [{ id: 'r1', store: '見本の店', date: '2026-12-11', amount: 5400, note: '' }],
+    receipts: [{ kind: 'sample', id: 'r1', store: '見本の店', date: '2026-12-11', amount: 5400, note: '' }],
     distributions: [],
-    firstApprover: yamada,
+    approvers: [{ role: 'final', person: yamada, route: '最終承認' }],
     ...patch,
   };
 }
@@ -161,6 +161,8 @@ describe('精算申請の前の確かめ', () => {
     expect(asksPeople({ category: '社内交際費', usage: '凛カップ景品' })).toBe(false);
     expect(asksOnline({ category: '一般', usage: 'レジャー' })).toBe(true);
     expect(asksOnline({ category: '一般', usage: 'ゴルフ' })).toBe(false);
+    // 社内交際費は、どの利用区分でも聞く（Web 版と同じ）
+    expect(asksOnline({ category: '社内交際費', usage: '祀' })).toBe(true);
     expect(needsDateReason({ category: '社内交際費', usage: '飲食・差入', useDate: '2026-12-12' })).toBe(false);
   });
 
@@ -176,7 +178,8 @@ describe('精算申請の前の確かめ', () => {
     const r = applyDraft().receipts[0];
     expect(applyProblem(applyDraft({ receipts: Array.from({ length: 21 }, (_, i) => ({ ...r, id: `r${i}` })) }), 12500)).toBe('領収書は最大２０枚まで添付できます。');
     expect(applyProblem(applyDraft({ note: 'あ'.repeat(501) }), 12500)).toBe('備考欄は 500 文字以下で入力してください。');
-    expect(applyProblem(applyDraft({ receipts: [], firstApprover: null }), 12500)).toBeNull();
+    expect(applyProblem(applyDraft({ receipts: [] }), 12500)).toBeNull();
+    expect(applyProblem(applyDraft({ approvers: [] }), 12500)).toBe('承認者情報を入力してください。');
   });
 });
 

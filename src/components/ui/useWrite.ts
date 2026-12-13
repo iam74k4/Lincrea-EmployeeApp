@@ -16,6 +16,18 @@ export function confirm(title: string, message: string | undefined, yes = 'は�
   });
 }
 
+/** いくつかから選ぶ（やめたら null）。Android の窓は押し手が 3 つまでなので、選ぶものは 2 つまで */
+export function choose<K extends string>(title: string, message: string, options: readonly { key: K; label: string }[]): Promise<K | null> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      title,
+      message,
+      [...options.slice(0, 2).map((o) => ({ text: o.label, onPress: () => resolve(o.key) })), { text: 'キャンセル', style: 'cancel' as const, onPress: () => resolve(null) }],
+      { cancelable: true, onDismiss: () => resolve(null) },
+    );
+  });
+}
+
 /** 知らせる（OK だけ）。閉じたら終わる */
 export function notify(title: string, message: string): Promise<void> {
   return new Promise((resolve) => {

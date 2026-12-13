@@ -1,7 +1,8 @@
 // 金券精算申請の入力: 申請種別・基本情報・備考欄・領収書・被配分者・承認者。項目と文は L-Connec+ の Web 版にそろえる。
 // 人数・リアル/オンライン・理由の欄は、Web 版と同じく、申請種別と利用区分で出し分ける（使用日が土日祝日の飲食・差入と、
 // 本人のほかに被配分者がいない飲食・差入・レジャーは、理由の欄を出す）。
-// 領収書は、見本では「追加」で作り物の領収書を足す（写真・ファイルの選択は、L-Connec+ につなぐときに作る）。
+// 領収書は、写真を撮るか選ぶと、すぐ L-Connec+ の置き場へ送る（申請には置いた名前を送る。Web 版と同じ）。審査用のデモは、作り物の領収書を足す。
+// 承認者は L-Connec+ の承認の経路を入れておき、Web 版と同じく、人を変える・第１承認者を前に足す（3 人まで）・外す（最終承認者は外せない）ができる。
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
@@ -9,14 +10,31 @@ import { Button, Field, Loaded, Row, Screen, Section, Segmented, TextArea } from
 import { DateField, SearchField, SelectField, type Found } from '../../components/ui/pickers';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
-import { confirm, notify, useWrite } from '../../components/ui/useWrite';
+import { choose, confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { todayString } from '../../core/clock';
 import { useColors } from '../../core/theme';
-import type { ApplyCategory, ApplyDraft, BankAccount, PeopleRange, VoucherPerson } from '../../models/vouchers';
+import type { ApplyCategory, ApplyDraft, Approver, BankAccount, PeopleRange, Receipt, VoucherPerson } from '../../models/vouchers';
 import { Icon } from '../../platform/icons';
+import { pickPhoto } from '../../platform/photos';
 import { useSession } from '../../session/SessionContext';
-import { amountOf, applyProblem, asksOnline, asksPeople, distributionTotal, MAX_RECEIPTS, needsDateReason, needsSoloReason, PEOPLE_RANGES, peopleLabel, totalOf, USAGES, yen } from '../../vouchers/voucherRules';
-import { addReceipt, loadVoucherFormBase, searchVoucherPeople, submitApply, type VoucherFormBase } from '../../vouchers/vouchersSource';
+import {
+  amountOf,
+  applyProblem,
+  approverProblem,
+  asksOnline,
+  asksPeople,
+  distributionTotal,
+  MAX_FIRST_APPROVERS,
+  MAX_RECEIPTS,
+  needsDateReason,
+  needsSoloReason,
+  PEOPLE_RANGES,
+  peopleLabel,
+  totalOf,
+  USAGES_OF,
+  yen,
+} from '../../vouchers/voucherRules';
+import { addReceiptPhoto, addSampleReceipt, loadVoucherFormBase, searchVoucherPeople, submitApply, usesSampleVouchers, type VoucherFormBase } from '../../vouchers/vouchersSource';
 import { ReceiptThumbs, TextButton, VouchersNote } from './voucherParts';
 
 const TITLE = '金券精算申請';
@@ -72,7 +90,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   const [form, setForm] = useState<Form>(() => ({
     category: '一般',
     amountText: '',
-    bankAccount: base.bankAccounts[0] ?? '給与口座',
+    bankAccount: base.bankAccount,
     usage: '',
     summary: '',
     useDate: '',
@@ -84,7 +102,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
     receiptTotalText: '',
     receipts: [],
     distributions: [],
-    firstApprover: base.approvers.first,
+    approvers: base.approvers,
   }));
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const dirty = form.amountText !== '' || form.usage !== '' || form.summary !== '' || form.useDate !== '' || form.people !== '' || form.note !== '' || form.receipts.length > 0 || form.distributions.length > 0;
@@ -100,6 +118,11 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
       (await searchVoucherPeople(session!, text, signal)).map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p })),
     [session],
   );
+  const searchApprover = useCallback(
+    async (text: string, signal: AbortSignal): Promise<Found<VoucherPerson>[]> =>
+      (await searchVoucherPeople(session!, text, signal, 'approver')).map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p })),
+    [session],
+  );
 
   const addDistributor = (person: VoucherPerson) => {
     if (person.id === base.me.id) return void notify(INPUT_ERROR, '自身を指定することはできません。');
@@ -108,16 +131,35 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   };
   const setDistribution = (who: string, text: string) => set({ distributions: form.distributions.map((d) => (d.person.id === who ? { ...d, text: digitsOnly(text) } : d)) });
 
-  const newReceipt = async () => {
-    // 見本の領収書: 金券使用額より少し多い金額（入っていなければ 3,300 円）
-    const amount = draft.amount ? Math.ceil((draft.amount * 1.08) / 10) * 10 : 3300;
-    const r = await addReceipt(session!, form.useDate || today, amount);
+  const appendReceipt = (r: Receipt) =>
     setForm((f) => {
       const receipts = [...f.receipts, r];
-      // 領収書合計金額が空なら、足した領収書の合計を入れておく
-      const receiptTotalText = f.receiptTotalText === '' || amountOf(f.receiptTotalText) === totalOfReceipts(f.receipts) ? String(totalOfReceipts(receipts)) : f.receiptTotalText;
+      // 見本の領収書は金額が分かるので、領収書合計金額が空（か、足した見本の合計のまま）なら、合計を入れておく
+      if (r.kind !== 'sample') return { ...f, receipts };
+      const receiptTotalText = f.receiptTotalText === '' || amountOf(f.receiptTotalText) === totalOfSamples(f.receipts) ? String(totalOfSamples(receipts)) : f.receiptTotalText;
       return { ...f, receipts, receiptTotalText };
     });
+  const newReceipt = async () => {
+    if (usesSampleVouchers(session!)) {
+      // 見本の領収書: 金券使用額より少し多い金額（入っていなければ 3,300 円）
+      return appendReceipt(addSampleReceipt(form.useDate || today, draft.amount ? Math.ceil((draft.amount * 1.08) / 10) * 10 : 3300));
+    }
+    const source = await choose('領収書', '領収書の写真を添付します。', [
+      { key: 'camera', label: '写真を撮る' },
+      { key: 'library', label: '写真を選ぶ' },
+    ]);
+    if (!source) return;
+    let photo: Awaited<ReturnType<typeof pickPhoto>>;
+    try {
+      photo = await pickPhoto(source);
+    } catch {
+      // カメラのない端末（シミュレーターなど）や、写真を読めなかったとき
+      return notify('領収書', source === 'camera' ? 'カメラを使えませんでした。' : '写真を読み込めませんでした。');
+    }
+    if (photo === 'denied') return notify('領収書', 'カメラの使用が許可されていません。設定アプリで、このアプリのカメラを許可してください。');
+    if (!photo) return;
+    // 選んだらすぐ L-Connec+ の置き場へ送る（送れたものだけ並べる）
+    await run('領収書', async () => appendReceipt(await addReceiptPhoto(session!, photo)));
   };
   const removeReceipt = async (i: number) => {
     if (!(await confirm('領収書', `領収書 ${i + 1} を外しますか？`, '外す', true))) return;
@@ -127,7 +169,13 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   const submit = async () => {
     const problem = applyProblem(draft, balance);
     if (problem) return notify(INPUT_ERROR, problem);
-    const what = [`${form.category}・${form.usage}`, form.summary.trim(), `金券使用額 ${yen(draft.amount ?? 0)}円`, distributed > 0 ? `（うち被配分者 ${yen(distributed)}円）` : null, form.firstApprover ? `第１承認者 ${form.firstApprover.name}` : null]
+    const what = [
+      `${form.category}・${form.usage}`,
+      form.summary.trim(),
+      `金券使用額 ${yen(draft.amount ?? 0)}円`,
+      distributed > 0 ? `（うち被配分者 ${yen(distributed)}円）` : null,
+      ...form.approvers.map((a) => `${a.route} ${a.person.name}`),
+    ]
       .filter(Boolean)
       .join('\n');
     if (!(await confirm(TITLE, `以下の内容で申請しますか？\n\n${what}`, '申請する'))) return;
@@ -139,17 +187,30 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
 
   const dateReason = needsDateReason(draft);
   const solo = needsSoloReason(draft);
+  const usages = USAGES_OF[form.category];
+  const firsts = form.approvers.filter((a) => a.role === 'first').length;
+
+  /** 承認者を替える（at の人を person に）。at が null なら、第１承認者として前に足す（Web 版と同じ） */
+  const pickApprover = (at: number | null, person: VoucherPerson) => {
+    const others = form.approvers.filter((_, i) => i !== at);
+    const problem = approverProblem(person, base.me, others);
+    if (problem) return void notify(INPUT_ERROR, problem);
+    const approvers: Approver[] =
+      at === null ? [{ role: 'first', person, route: '第１承認' }, ...form.approvers] : form.approvers.map((a, i) => (i === at ? { ...a, person } : a));
+    set({ approvers });
+  };
+  const removeApprover = (at: number) => set({ approvers: form.approvers.filter((_, i) => i !== at) });
 
   return (
     <Screen footer={<Button title="申請する" onPress={guard(submit)} busy={busy} />}>
       <VouchersNote />
       <Section title="申請種別">
-        <Segmented items={CATEGORIES} value={form.category} onChange={(category: ApplyCategory) => set({ category })} />
+        <Segmented items={CATEGORIES} value={form.category} onChange={(category: ApplyCategory) => set({ category, usage: USAGES_OF[category].includes(form.usage) ? form.usage : '' })} />
       </Section>
       <Section title="基本情報" footer={`所有金券 ${yen(balance)}円`}>
         <Field first label="金券使用額" value={form.amountText} onChangeText={(t) => set({ amountText: digitsOnly(t) })} keyboardType="number-pad" placeholder="0" unit="円" maxLength={9} />
         <SelectField label="振込先口座" value={form.bankAccount} options={base.bankAccounts.map((b) => ({ value: b, label: b }))} onChange={(bankAccount: BankAccount) => set({ bankAccount })} />
-        <SelectField label="利用区分" value={form.usage} options={USAGES.map((u) => ({ value: u, label: u }))} onChange={(usage) => set({ usage })} />
+        <SelectField label="利用区分" value={form.usage} options={usages.map((u) => ({ value: u, label: u }))} onChange={(usage) => set({ usage })} />
         <DateField label="使用日" value={form.useDate} onChange={(useDate) => set({ useDate })} max={today} />
         {asksPeople(form) ? (
           <SelectField label="人数" value={form.people} options={PEOPLE_RANGES.map((p) => ({ value: p, label: peopleLabel(p) }))} onChange={(people: PeopleRange) => set({ people })} />
@@ -215,16 +276,29 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
       <Section footer={`配分合計額 ${yen(distributed)}円　申請金額 − 配分合計額 ${yen(own)}円`}>
         <SearchField first label="被配分者" value="" placeholder="追加" search={search} onPick={addDistributor} hint="名前・部署で探す" />
       </Section>
-      <Section title="承認者情報" footer="最終承認者は変更できません。">
-        <SearchField first label="第１承認者" value={form.firstApprover?.name ?? ''} search={search} onPick={(firstApprover) => set({ firstApprover })} hint="名前・部署で探す" />
-        <Row label="最終承認者" value={base.approvers.final.name} />
+      {form.approvers.map((a, i) => (
+        <Section
+          key={`${a.role}-${a.person.id}`}
+          title={a.route}
+          trailing={a.role === 'first' ? <TextButton title="外す" destructive spoken={`${a.person.name}さんを、承認者から外す`} onPress={() => removeApprover(i)} /> : undefined}
+        >
+          <SearchField first label="承認者" value={a.person.name} search={searchApprover} onPick={(person) => pickApprover(i, person)} hint="名前・部署で探す" />
+        </Section>
+      ))}
+      <Section footer={`承認者を押すと、変更できます。第１承認者は ${MAX_FIRST_APPROVERS} 人まで追加できます。最終承認者は外せません。`}>
+        {firsts < MAX_FIRST_APPROVERS ? (
+          <SearchField first label="第１承認者" value="" placeholder="追加" search={searchApprover} onPick={(person) => pickApprover(null, person)} hint="名前・部署で探す" />
+        ) : (
+          <Row first label="第１承認者" value={`${MAX_FIRST_APPROVERS}人まで`} />
+        )}
       </Section>
     </Screen>
   );
 }
 
-function totalOfReceipts(receipts: readonly { amount: number }[]): number {
-  return receipts.reduce((sum, r) => sum + r.amount, 0);
+/** 見本の領収書の金額の合計 */
+function totalOfSamples(receipts: readonly Receipt[]): number {
+  return receipts.reduce((sum, r) => sum + (r.kind === 'sample' ? r.amount : 0), 0);
 }
 
 const styles = StyleSheet.create({

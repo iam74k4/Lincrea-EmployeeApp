@@ -1,11 +1,34 @@
-// L-Connec+ の金券の API を読み、src/models/vouchers.ts の形にする（読むだけ。書き込みは、まだつないでいない）。
+// L-Connec+ の金券の API を読み書きし、src/models/vouchers.ts の形と行き来する。
 // 口と項目の名前は、Web 版の JS と、所有者のサインインで読んだ返事の形から（2026-12-13）。
-//   - /users/me: 自分（bs が社員番号）。/money-ticket/balance: 有効期限ごとの所有金券。/money-ticket/approval/count?status=UNDECIDED: 判定待ちの件数
+//   - /users/me: 自分（bs が社員番号）。/users: 社員の一覧（相手・被配分者・承認者を選ぶ）。/money-ticket/authorizer-route: 自分の承認の経路
+//   - /money-ticket/balance: 有効期限ごとの所有金券。/money-ticket/approval/count?status=UNDECIDED: 判定待ちの件数
 //   - /money-ticket/history: 履歴（offset で続き）。/money-ticket/apply/<id>: 申請 1 件。/money-ticket/transfer/<id>: 受け渡し 1 件
 //   - /money-ticket/approval?status=UNDECIDED|APPROVAL: 判定する申請（未判定・判定済み）
+//   - 書き込み（Web 版と同じ本文）: POST /money-ticket/transfer（わたす）・POST /money-ticket/apply（申請）・
+//     PUT /money-ticket/apply/<id>/judgment（判定）
 // 日時は L-Connec+ のまま（'YYYY-MM-DD HH:MM:SS'、日本時間）。分までにする。
-import type { ApplyStatus, ApprovalItem, ApprovalStep, Distribution, HistoryKind, PeopleRange, VoucherApply, VoucherHistory, VoucherLot, VoucherPerson, VoucherTransfer } from '../../models/vouchers';
-import { getJson, LConnectShapeError } from './client';
+// 社員の一覧にはメールアドレスも入る（Web 版は、被配分者・承認者の本文に入れて送る）。メモリにだけ置き、ログに出さない。
+import type {
+  ApplyCategory,
+  ApplyDraft,
+  ApplyStatus,
+  ApprovalItem,
+  ApprovalStep,
+  Approver,
+  BankAccount,
+  Distribution,
+  HistoryKind,
+  Judgment,
+  PeopleRange,
+  Receipt,
+  TransferDraft,
+  VoucherApply,
+  VoucherHistory,
+  VoucherLot,
+  VoucherPerson,
+  VoucherTransfer,
+} from '../../models/vouchers';
+import { getJson, LConnectShapeError, sendJson } from './client';
 
 type Options = { signal?: AbortSignal };
 
@@ -24,13 +47,37 @@ const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.fi
 
 // ---- 自分 ----
 
-export type LConnectMe = { person: VoucherPerson; email: string };
+/**
+ * 自分。deptCode は部門コード（申請の被配分者の pno）、position は職位のコード（承認者に選べる人の決まり）。
+ * bankAccounts は選べる振込先口座（L-Connec+ の available_bank_account: "0" は給与口座だけ、"1" はその他口座も）
+ */
+export type LConnectMe = {
+  person: VoucherPerson;
+  email: string;
+  deptCode: string;
+  position: string;
+  bankAccounts: BankAccount[];
+  defaultBankAccount: BankAccount;
+};
+
+const BANK_OF: Record<string, BankAccount> = { '0': '給与口座', '1': 'その他口座' };
+const BANK_CODE: Record<BankAccount, string> = { 給与口座: '0', その他口座: '1' };
 
 export function meOf(raw: unknown): LConnectMe {
   const d = raw as Record<string, unknown> | null;
   const id = str(d?.bs);
   if (!id) throw new LConnectShapeError();
-  return { person: { id, name: str(d?.name), dept: str(d?.dept) }, email: str(d?.email) };
+  const available = str(d?.available_bank_account);
+  const bankAccounts: BankAccount[] = available === '1' ? ['給与口座', 'その他口座'] : ['給与口座'];
+  const chosen = BANK_OF[str(d?.default_bank_account)];
+  return {
+    person: { id, name: str(d?.name), dept: str(d?.dept) },
+    email: str(d?.email),
+    deptCode: str(d?.dept_code),
+    position: str(d?.position),
+    bankAccounts,
+    defaultBankAccount: chosen && bankAccounts.includes(chosen) ? chosen : bankAccounts[0],
+  };
 }
 
 let me: Promise<LConnectMe> | null = null;
@@ -49,17 +96,89 @@ export function myself(): Promise<LConnectMe> {
   return me;
 }
 
-/** 覚えていた自分を忘れる（サインインし直した・ログアウトした） */
+/** 覚えていた自分と社員の一覧を忘れる（サインインし直した・ログアウトした） */
 export function forgetMyself(): void {
   me = null;
+  directory = null;
+}
+
+// ---- 社員の一覧 ----
+
+/** 社員の一覧の 1 人（この中だけで使う。画面には VoucherPerson だけ渡す） */
+type Member = { person: VoucherPerson; email: string; deptCode: string; position: string; key: string };
+
+/** 探すときの字（空白をのぞき、全角の英数字を半角に、小文字に） */
+export function searchKeyOf(text: string): string {
+  return text
+    .replace(/[\s　]/g, '')
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .toLowerCase();
+}
+
+export function membersOf(raw: unknown): Member[] {
+  return list(raw).flatMap((r) => {
+    const id = str(r.bs);
+    if (!id) return [];
+    const person = { id, name: str(r.name), dept: str(r.dept) };
+    return [{ person, email: str(r.email), deptCode: str(r.dept_code), position: str(r.position), key: searchKeyOf(`${person.name} ${person.dept}`) }];
+  });
+}
+
+let directory: Promise<Member[]> | null = null;
+
+/** 社員の一覧（サインインしているあいだ覚える。Web 版も、サインインのときに一度だけ読む） */
+function members(): Promise<Member[]> {
+  if (!directory) {
+    const asked = getJson<unknown>('/users').then(membersOf);
+    directory = asked;
+    asked.catch(() => {
+      if (directory === asked) directory = null;
+    });
+  }
+  return directory;
+}
+
+/**
+ * 承認者に選べる職位の下限（Web 版と同じ: 自分の職位が 1011 以下か分からなければ 1010、それより上なら 1020。
+ * 職位のコードは同じ桁の数字の字なので、字の大小で比べる）
+ */
+export function approverFloorOf(myPosition: string): string {
+  return !myPosition || myPosition <= '1011' ? '1010' : '1020';
+}
+
+/**
+ * 社員を名前・部署で探す（空白で区切った語をすべて含む人。Web 版は 1 語の部分一致。何も打っていなければ一覧の初めから）。
+ * role が approver なら、承認者に選べる職位の人だけ。多すぎると選べないので 50 人まで
+ */
+export async function searchMembers(text: string, role: 'anyone' | 'approver'): Promise<VoucherPerson[]> {
+  const words = text.split(/[\s　]+/).map(searchKeyOf).filter(Boolean);
+  const [all, mine] = await Promise.all([members(), role === 'approver' ? myself() : null]);
+  const floor = mine ? approverFloorOf(mine.position) : '';
+  return all
+    .filter((m) => words.every((w) => m.key.includes(w)) && (!floor || m.position >= floor))
+    .slice(0, 50)
+    .map((m) => m.person);
+}
+
+/** 社員のメールアドレスと部門コード（本文に入れる。一覧にいなければ空） */
+async function memberOf(id: string): Promise<{ email: string; deptCode: string }> {
+  const found = (await members()).find((m) => m.person.id === id);
+  return { email: found?.email ?? '', deptCode: found?.deptCode ?? '' };
 }
 
 // ---- 所有金券・件数・履歴 ----
 
+/** 読んだ有効期限の、L-Connec+ の書き方のまま（わたすときは、Web 版と同じく、この字のまま送る） */
+const expireAsRead = new Map<string, string>();
+
 /** 有効期限ごとの所有金券（期限の近い順。0 円の束は出さない） */
 export function lotsOf(raw: unknown): VoucherLot[] {
   return list(raw)
-    .map((r) => ({ expire: dayOnly(r.expire), amount: num(r.amounts) }))
+    .map((r) => {
+      const expire = dayOnly(r.expire);
+      if (expire) expireAsRead.set(expire, str(r.expire));
+      return { expire, amount: num(r.amounts) };
+    })
     .filter((lot) => lot.expire && lot.amount > 0)
     .sort((a, b) => a.expire.localeCompare(b.expire));
 }
@@ -148,15 +267,20 @@ export function applyOf(raw: unknown, meId: string): VoucherApply {
     note: str(d.comment),
     amount: num(d.amounts),
     receiptTotal: num(d.receipt_total_amounts),
-    receipts: [],
-    receiptFiles: str(d.receipt_images)
-      .split(',')
-      .map((k) => k.trim())
-      .filter(Boolean),
+    receipts: receiptsOf(d.receipt_images),
     paymentDate: dayOnly(d.payment_at) || null,
     distributions,
     steps,
   };
+}
+
+/** 領収書の置き場の名前（カンマ区切り）→ 領収書。拡張子が pdf のものは PDF */
+export function receiptsOf(v: unknown): Receipt[] {
+  return str(v)
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)
+    .map((id) => ({ kind: 'file', id, pdf: /\.pdf$/i.test(id), local: null }));
 }
 
 export async function fetchApply(id: string, meId: string, options: Options = {}): Promise<VoucherApply | null> {
@@ -212,4 +336,119 @@ export function approvalsOf(raw: unknown): ApprovalItem[] {
 /** 判定する申請（decided: 判定済み。新しい順の最初の 1 回ぶん） */
 export async function fetchApprovals(decided: boolean, options: Options = {}): Promise<ApprovalItem[]> {
   return approvalsOf(await getJson<unknown>('/money-ticket/approval', { offset: 0, status: decided ? 'APPROVAL' : 'UNDECIDED' }, options));
+}
+
+// ---- 書き込み ----
+
+/** 金券をわたす（Web 版と同じく、相手ごと・有効期限ごとに 1 件。金額が 0 の組は送らない。purpose はメッセージ） */
+export function transferBodyOf(draft: TransferDraft, lots: readonly VoucherLot[]): { bs: string; amounts: number; expire: string; purpose: string }[] {
+  return draft.recipients.flatMap((r) =>
+    r.amounts.flatMap((amount, i) => (amount > 0 && lots[i] ? [{ bs: r.person.id, amounts: amount, expire: expireAsRead.get(lots[i].expire) ?? lots[i].expire, purpose: draft.message }] : [])),
+  );
+}
+
+export async function sendTransfer(draft: TransferDraft, lots: readonly VoucherLot[]): Promise<void> {
+  const body = transferBodyOf(draft, lots);
+  if (body.length === 0) throw new Error('わたす金額を入力してください。');
+  await sendJson('POST', '/money-ticket/transfer', body);
+}
+
+/** 申請を判定する（Web 版と同じ。差し戻しはコメントが要る） */
+export async function sendJudgment(id: string, judgment: Judgment, comment: string): Promise<void> {
+  await sendJson('PUT', `/money-ticket/apply/${encodeURIComponent(id)}/judgment`, { judgment: judgment === 'approve' ? 'APPROVAL' : 'REJECTION', comment });
+}
+
+/** 承認者の種類のコード（Web 版の approvalType）と、経路の名前がないときの見出し */
+const APPROVER_CODE: Record<Approver['role'], string> = { first: '2', final: '3' };
+export const APPROVER_LABEL: Record<Approver['role'], string> = { first: '第１承認', final: '最終承認' };
+
+/** 自分の承認の経路（Web 版と同じく、1 行目が第１承認者、ほかは最終承認者） */
+export function routeOf(raw: unknown): Approver[] {
+  return list(raw).flatMap((r) => {
+    const id = str(r.authorizer_bs);
+    if (!id) return [];
+    const role: Approver['role'] = num(r.rowNo) === 1 ? 'first' : 'final';
+    return [{ role, person: { id, name: str(r.name), dept: str(r.dept) }, route: str(r.route) || APPROVER_LABEL[role] }];
+  });
+}
+
+export async function fetchRoute(): Promise<Approver[]> {
+  return routeOf(await getJson<unknown>('/money-ticket/authorizer-route'));
+}
+
+const CATEGORY_CODE: Record<ApplyCategory, string> = { 一般: '1', 社内交際費: '2' };
+const USAGE_CODE: Record<string, string> = { '飲食・差入': '11', 物品購入: '12', ゴルフ: '13', レジャー: '14', 凛カップ景品: '21', LMO: '22', 祀: '23' };
+const PEOPLE_CODE: Record<Exclude<PeopleRange, ''>, string> = { '1〜5': '1', '6〜10': '2', '11〜': '3' };
+
+/** 本文の人（メールアドレスと部門コードは、社員の一覧から） */
+export type Who = { person: VoucherPerson; email: string; deptCode: string };
+
+/** 本文に入れる人: 本人・被配分者（draft.distributions と同じ並び）・承認者のメールアドレス（draft.approvers と同じ並び） */
+export type ApplyPeople = { me: Who; others: readonly Who[]; approverEmails: readonly string[] };
+
+/** 画面で聞いた・要った項目（src/vouchers/voucherRules.ts の決まり） */
+export type ApplyNeeds = { dateReason: boolean; soloReason: boolean; online: boolean };
+
+/**
+ * 申請の本文（Web 版の「申請」と同じ形・同じ値）。
+ * - 被配分者は本人が先頭（本人の分は 金券使用額 − 配分合計額。0 円なら入れない）。pno は部門コード（社内交際費は "90"）
+ * - 人数は、一般の物品購入なら空、社内交際費は "1"（Web 版は欄を隠して "1" を送る）
+ * - リアル/オンラインは、聞かないときは Web 版の初めの値の "1"（リアル）
+ * - 理由は、要るときだけ（ほかは空）
+ */
+export function applyBodyOf(draft: ApplyDraft, people: ApplyPeople, needs: ApplyNeeds) {
+  const { me, others, approverEmails } = people;
+  const category = CATEGORY_CODE[draft.category];
+  const usage = USAGE_CODE[draft.usage];
+  if (!category || !usage || draft.amount === null || draft.receiptTotal === null) throw new Error('入力内容を確かめてください。');
+  const entertainment = draft.category === '社内交際費';
+  const own = draft.amount - draft.distributions.reduce((sum, d) => sum + d.amount, 0);
+  const row = (w: Who, amounts: number) => ({
+    authorizer_bs: w.person.id,
+    name: w.person.name,
+    dept: w.person.dept,
+    email: w.email,
+    amounts,
+    pno: entertainment ? '90' : w.deptCode,
+    pnoReadOnly: entertainment,
+    amountsReadOnly: false,
+    textType: 'text',
+  });
+  const peopleNumber = draft.category === '社内交際費' ? '1' : draft.usage === '物品購入' ? '' : draft.people ? PEOPLE_CODE[draft.people] : '';
+  return {
+    approvalStatus: '',
+    displayApplyId: '',
+    applyId: '',
+    applyCategory: category,
+    useAmounts: draft.amount,
+    applyUsageClassification: usage,
+    applyUsageClassificationDetail: draft.summary.trim(),
+    peopleNumber,
+    online: needs.online && draft.online ? '2' : '1',
+    useDate: draft.useDate,
+    useDateReason: needs.dateReason ? draft.useDateReason.trim() : '',
+    comment: draft.note,
+    receiptTotalAmounts: draft.receiptTotal,
+    receiptImages: draft.receipts.filter((r) => r.kind === 'file').map((r) => r.id),
+    distributorNumberReason: needs.soloReason ? draft.soloReason.trim() : '',
+    distributor: [...(own > 0 ? [row(me, own)] : []), ...draft.distributions.map((d, i) => row(others[i], d.amount))],
+    superior: draft.approvers.map((a, i) => ({
+      approvalType: APPROVER_CODE[a.role],
+      route: a.route,
+      authorizer_bs: a.person.id,
+      name: a.person.name,
+      dept: a.person.dept,
+      email: approverEmails[i] ?? '',
+    })),
+    bankAccount: BANK_CODE[draft.bankAccount],
+  };
+}
+
+/** 金券精算を申請する */
+export async function sendApply(draft: ApplyDraft, needs: ApplyNeeds): Promise<void> {
+  const mine = await myself();
+  const others = await Promise.all(draft.distributions.map(async (d) => ({ person: d.person, ...(await memberOf(d.person.id)) })));
+  const approverEmails = await Promise.all(draft.approvers.map(async (a) => (await memberOf(a.person.id)).email));
+  const body = applyBodyOf(draft, { me: { person: mine.person, email: mine.email, deptCode: mine.deptCode }, others, approverEmails }, needs);
+  await sendJson('POST', '/money-ticket/apply', body);
 }
