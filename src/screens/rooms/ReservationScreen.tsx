@@ -13,7 +13,7 @@ import { isPast, isRoomDay, rangeText } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { cancelReservation, loadReservation, type RoomsBase } from '../../rooms/roomsSource';
 import { useSession } from '../../session/SessionContext';
-import { openRoomDay, RoomsLoaded, useRoomsBase } from './roomParts';
+import { cancelQuestion, openEditReservation, openRoomDay, RoomsLoaded, useRoomsBase } from './roomParts';
 
 const TITLE = '会議室予約';
 
@@ -33,9 +33,7 @@ export function ReservationScreen({ id }: { id: string }) {
     if (!r) return;
     const room = base.data?.rooms.find((x) => x.id === r.roomId);
     const site = base.data?.sites.find((s) => s.id === room?.siteId);
-    const what = [`${site?.name ?? ''} ${room?.name ?? ''}`.trim(), `${dateLabel(r.date)} ${rangeText(r.start, r.end)}`, r.title].filter(Boolean).join('\n');
-    const notes = ['取り消した予約は元に戻せません。', r.repeating ? '繰り返し予約のうち、この予約のみ取り消します。' : null].filter(Boolean).join('\n');
-    if (!(await confirm(TITLE, `以下の予約を取り消します。よろしいですか？\n\n${what}\n\n${notes}`, '取消', true))) return;
+    if (!(await confirm(TITLE, cancelQuestion(r, `${site?.name ?? ''} ${room?.name ?? ''}`.trim()), '取消', true))) return;
     if (await run(TITLE, () => cancelReservation(session!, r.id))) {
       await notify(TITLE, '予約を取り消しました。');
       router.back();
@@ -50,7 +48,7 @@ export function ReservationScreen({ id }: { id: string }) {
         canChange ? (
           <Buttons>
             <Button title="取消" kind="destructive" onPress={guard(cancel)} busy={busy} />
-            <Button title="変更" onPress={() => router.push({ pathname: '/rooms/edit', params: { id: r.id } })} disabled={busy} />
+            <Button title="変更" onPress={() => openEditReservation(r.id)} disabled={busy} />
           </Buttons>
         ) : undefined
       }

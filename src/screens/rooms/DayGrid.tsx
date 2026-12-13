@@ -5,10 +5,11 @@
 // つまみは枠の上下の真ん中に置き、押せる範囲は枠の幅いっぱい・高さ 44pt。動かしているあいだは、左の時刻の欄と枠の横に、いまの時刻を大きく出す。
 // 下の帯（SelectionBar）でも、長さ（30 分〜2 時間）と、刻みごとのずらしを選べる（重なる長さ・ずらしは押せない）。
 // 枠を押すか、下の帯の「予約する」で onBook（画面が予約のシートを開く）。予約の上・過ぎた時間を押すと、枠を消す。
+// 予約を時間割の上で変えているとき（changing）は、画面がその予約を reservations から外して枠にする（下の帯は「変更する」。タップ・長押しで枠を出し直しても、長さは枠のまま）。
 // 枠を出したり変えたりして、枠が下の帯に隠れるときは、見える所まで時間割を送る（指で動かしているあいだは送らない）。
 // スクロールとぶつからないよう、地は、指を動かさずに離したとき（タップ）か、止めて待ったとき（長押し）だけ受け取り、枠は長押しだけ受け取る
 // （待つあいだに指が動けば、スクロールに渡す）。つまみは、触れたらすぐ受け取る。
-// 予約の箱を押すと詳細（中身が公開されていない予約は開けない）。会議室の名前を押すと、その会議室の 1 日。
+// 予約の箱を押すと onOpen（画面が詳細のシートを開く。中身が公開されていない予約は開けない）。会議室の名前を押すと、その会議室の 1 日。
 // 今日は過ぎた時間を薄くし、いまの時刻に赤い線を引き、いまの 1 時間前の所から見せる。過ぎた日は全体を薄くする。
 // 見るだけの会議室・予約できない日は、タップ・長押ししても枠を出さない（見るだけの会議室は列を薄く塗る）。重なって赤い枠は、押しても予約を開かない。
 // 日・拠点を変えても、時間割は作り直さず、見ていた縦・横の位置のまま読み込む（拠点を変えたときは、横は 1 室目から）。
@@ -39,7 +40,7 @@ import type { Reservation, Room, RoomRules } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
 import { freeSpans, hm, isBookable, lengthChoices, lengthText, nudgeSpan, overlaps, rangeText, shiftSpan, spanAt, tapSpanAt } from '../../rooms/roomRules';
 import { blockBox, gridHeight, PAD, pointAt, PX, yOf } from './gridGeometry';
-import { openReservation, shortDay } from './roomParts';
+import { shortDay } from './roomParts';
 
 /** 時間割の上に出す説明（枠を選んでいるときは、つまみ・下のボタンと移動の説明） */
 export function gridHint(selected: boolean): string {
@@ -85,8 +86,11 @@ type GridProps = {
   bookable: boolean;
   columnWidth: number;
   selection: GridSelection | null;
+  /** タップ・長押しで出す枠の長さ（分） */
+  tapLength: number;
   onSelect: (s: GridSelection | null) => void;
   onBook: (s: GridSelection) => void;
+  onOpen: (r: Reservation) => void;
 };
 
 /** 指の動き（手の動きの間に描き直さないよう、useState に入れたこのクラスに持つ。描くたびの値は update で受け取る） */
@@ -114,6 +118,9 @@ class GridGesture {
 
   /** 読み上げの空き時間・枠から、新規予約を開く */
   book = (s: GridSelection) => this.props?.onBook(s);
+
+  /** 予約の箱から、詳細を開く */
+  open = (r: Reservation) => this.props?.onOpen(r);
 
   /** 列の地（空いている所）: タップか長押しで枠を出す（長押しは、離すまで枠ごと動かせる）。予約の上・過ぎた時間などを押したら、枠を消す */
   readonly body = this.press(
@@ -190,7 +197,7 @@ class GridGesture {
     if (!p) return;
     const at = pointAt(this.down.x, this.down.y, p.columnWidth, p.rules);
     const room = p.rooms[at.column];
-    const span = p.bookable && room && isBookable(room) ? tapSpanAt(at.minute, p.byRoom.get(room.id) ?? [], p.rules, p.now) : null;
+    const span = p.bookable && room && isBookable(room) ? tapSpanAt(at.minute, p.byRoom.get(room.id) ?? [], p.rules, p.now, p.tapLength) : null;
     if (!span || !room) {
       if (p.selection) p.onSelect(null);
       return;
@@ -206,7 +213,7 @@ class GridGesture {
     const room = p.rooms[at.column];
     if (!room || !isBookable(room)) return;
     const list = p.byRoom.get(room.id) ?? [];
-    const span = spanAt(at.minute, list, p.rules, p.now);
+    const span = spanAt(at.minute, list, p.rules, p.now, p.tapLength);
     if (!span) return;
     thump();
     this.drag = { roomId: room.id, origin: span, edge: 'move', list };
@@ -267,7 +274,7 @@ class GridGesture {
  * 1 日の時間割。rooms の順に列を並べる（1 室なら画面いっぱい）。
  * onOpenRoom を渡すと、上に会議室の名前の帯を出し、押すとその会議室の 1 日を開く。
  * bookable は、この日に予約できるか（過ぎた日・今日の予約できる時間を過ぎたあとは false）。pastDay は、過ぎた日（全体を薄くする）。
- * bottomSpace は、下にあける高さ（下のタブ・下の帯の分）
+ * bottomSpace は、下にあける高さ（下のタブ・下の帯の分）。changing は、予約を時間割の上で変えているか（枠は、変える予約の時間）
  */
 export function DayGrid({
   rooms,
@@ -277,8 +284,10 @@ export function DayGrid({
   bookable,
   pastDay,
   selection,
+  changing = false,
   onSelect,
   onBook,
+  onOpen,
   onOpenRoom,
   refreshing,
   onRefresh,
@@ -293,8 +302,10 @@ export function DayGrid({
   bookable: boolean;
   pastDay: boolean;
   selection: GridSelection | null;
+  changing?: boolean;
   onSelect: (s: GridSelection | null) => void;
   onBook: (s: GridSelection) => void;
+  onOpen: (r: Reservation) => void;
   onOpenRoom?: (roomId: string) => void;
   refreshing: boolean;
   onRefresh: () => void;
@@ -337,6 +348,8 @@ export function DayGrid({
   const nowY = now !== null && now >= rules.open && now <= rules.close ? yOf(now, rules) : null;
   const selectedAt = selection ? rooms.findIndex((r) => r.id === selection.roomId) : -1;
   const clash = selection ? (byRoom.get(selection.roomId) ?? []).some((r) => overlaps(r, selection)) : false;
+  // 予約を変えているときは、タップ・長押しで枠を出し直しても、長さは枠のまま
+  const tapLength = changing && selection ? selection.end - selection.start : 60;
 
   // 枠が下の帯（と下のタブ）に隠れる・上に切れるときは、見える所まで送る（指で動かしているあいだは、指と枠がずれるので送らない）
   const selStart = selection?.start;
@@ -351,7 +364,7 @@ export function DayGrid({
   }, [dragging, selStart, selEnd, bottomSpace, rules]);
 
   useEffect(() => {
-    gesture.update({ rooms, byRoom, rules, now, bookable: canBook, columnWidth, selection, onSelect, onBook });
+    gesture.update({ rooms, byRoom, rules, now, bookable: canBook, columnWidth, selection, tapLength, onSelect, onBook, onOpen });
   });
   useEffect(() => () => gesture.dispose(), [gesture]);
   // 拠点を変えたら（会議室が替わったら）、横は 1 室目から（縦の時刻の位置は、そのまま）
@@ -428,6 +441,7 @@ export function DayGrid({
                   bookable={canBook}
                   scale={scale}
                   onBook={gesture.book}
+                  onOpen={gesture.open}
                 />
               ))}
               {pastTo !== null && pastTo > rules.open ? (
@@ -435,7 +449,17 @@ export function DayGrid({
               ) : null}
               {nowY !== null ? <View pointerEvents="none" style={[styles.nowLine, { top: nowY - 1, backgroundColor: c.danger }]} /> : null}
               {selection && selectedAt >= 0 ? (
-                <Draft selection={selection} left={selectedAt * columnWidth} width={columnWidth} rules={rules} clash={clash} scale={scale} gesture={gesture} active={dragEdge} />
+                <Draft
+                  selection={selection}
+                  left={selectedAt * columnWidth}
+                  width={columnWidth}
+                  rules={rules}
+                  clash={clash}
+                  scale={scale}
+                  gesture={gesture}
+                  active={dragEdge}
+                  changing={changing}
+                />
               ) : null}
               {selection && selectedAt >= 0 && dragEdge ? (
                 <DragTime
@@ -500,6 +524,7 @@ const Column = memo(function Column({
   bookable,
   scale,
   onBook,
+  onOpen,
 }: {
   room: Room;
   left: number;
@@ -511,6 +536,7 @@ const Column = memo(function Column({
   bookable: boolean;
   scale: number;
   onBook: (s: GridSelection) => void;
+  onOpen: (r: Reservation) => void;
 }) {
   const c = useColors();
   const viewOnly = !isBookable(room);
@@ -541,14 +567,14 @@ const Column = memo(function Column({
           );
         }
         const box = r ? blockBox(r, rules) : null;
-        return r && box ? <Block key={r.id} r={r} room={room} top={box.top} height={box.height} scale={scale} /> : null;
+        return r && box ? <Block key={r.id} r={r} room={room} top={box.top} height={box.height} scale={scale} onOpen={onOpen} /> : null;
       })}
     </View>
   );
 });
 
 /** 予約の箱（押すと詳細） */
-function Block({ r, room, top, height, scale }: { r: Reservation; room: Room; top: number; height: number; scale: number }) {
+function Block({ r, room, top, height, scale, onOpen }: { r: Reservation; room: Room; top: number; height: number; scale: number; onOpen: (r: Reservation) => void }) {
   const c = useColors();
   const title = r.hidden ? '非公開の予約' : r.title;
   const who = r.hidden ? null : `${r.organizer.name}${r.organizerIsMe ? '（自分）' : ''}`;
@@ -562,13 +588,14 @@ function Block({ r, room, top, height, scale }: { r: Reservation; room: Room; to
   const showWho = box >= 44 * scale && !!who;
   return (
     <Pressable
-      onPress={() => openReservation(r.id)}
+      onPress={() => onOpen(r)}
       // 中身が公開されていない予約は開けない。指は箱を素通りさせ、下の地が受け取る（箱が受けると、地の長押しが
       // 指の位置を箱から測ってしまい、違う会議室・時刻を選ぶ。予約の上なので、長押ししても何も選ばない）
       disabled={r.hidden}
       pointerEvents={r.hidden ? 'none' : 'auto'}
       accessibilityRole={r.hidden ? 'text' : 'button'}
       accessibilityLabel={spoken}
+      accessibilityHint={r.hidden ? undefined : '予約の詳細を表示します'}
       // 自分の予約は、白い小さな字が読める濃さの差し色（accentFill）
       style={({ pressed }) => [styles.block, { top: top + 1, height: Math.max(box, 4) }, r.mine && { backgroundColor: c.accentFill }, pressed && styles.pressed]}
     >
@@ -608,6 +635,7 @@ function Draft({
   scale,
   gesture,
   active,
+  changing,
 }: {
   selection: GridSelection;
   left: number;
@@ -618,6 +646,8 @@ function Draft({
   gesture: GridGesture;
   /** 指で動かしているもの（そのつまみを大きくする） */
   active: Edge | null;
+  /** 予約を変えている（押すと、変更のシート） */
+  changing: boolean;
 }) {
   const c = useColors();
   const top = yOf(selection.start, rules);
@@ -634,7 +664,7 @@ function Draft({
         accessible
         accessibilityRole="button"
         accessibilityLabel={`選択中の時間 ${range}${clash ? '、重複あり' : ''}`}
-        accessibilityHint={clash ? undefined : 'この時間で予約します'}
+        accessibilityHint={clash ? undefined : changing ? 'この時間に変更します' : 'この時間で予約します'}
         style={[styles.draft, { left: left + 2, width: width - 4, top, height: bottom - top }]}
       >
         {/* 下の予約の字が透けないよう、地の色を敷いてから色を重ねる */}
@@ -760,6 +790,7 @@ function DragTime({
 
 /**
  * 画面の下に浮かせる、選んだ時間の帯: 日・会議室・選択の解除、時間（‹ › で刻みごとにずらす）、長さ（30 分〜2 時間）、「予約する」。
+ * 予約を時間割の上で変えているときは、heading（「〇〇」を変更）と action（変更する）を渡す。
  * 予約に重なるずらし・長さは押せない。枠を全体で動かして重なっていれば「重複あり」と出し、予約させない。
  * reservations は、その日の予約（ほかの会議室の分が入っていてもよい）。now は今日のいまの時刻（分。ほかの日は null）
  */
@@ -775,6 +806,9 @@ export function SelectionBar({
   onBook,
   onClear,
   onLayout,
+  heading,
+  action = '予約する',
+  clearLabel = '選択を解除',
 }: {
   selection: GridSelection;
   rooms: readonly Room[];
@@ -789,6 +823,11 @@ export function SelectionBar({
   onClear: () => void;
   /** 帯の大きさ（画面は、その分だけ時間割の下をあける） */
   onLayout?: (e: LayoutChangeEvent) => void;
+  /** 帯の見出し（ないときは、日・会議室） */
+  heading?: string;
+  /** 下のボタンの字と、× の読み上げ */
+  action?: string;
+  clearLabel?: string;
 }) {
   const c = useColors();
   const room = rooms.find((r) => r.id === selection.roomId);
@@ -803,9 +842,9 @@ export function SelectionBar({
     <View onLayout={onLayout} style={[styles.bar, { bottom: bottom + 8, backgroundColor: c.card, borderColor: c.separator, shadowColor: '#000' }]}>
       <View style={styles.barHead}>
         <Text style={[styles.barTitle, { color: c.text }]} numberOfLines={1}>
-          {[shortDay(date), room?.name].filter(Boolean).join('・')}
+          {heading ?? [shortDay(date), room?.name].filter(Boolean).join('・')}
         </Text>
-        <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel="選択を解除" hitSlop={8} style={({ pressed }) => [styles.barClose, { backgroundColor: c.chip }, pressed && styles.pressed]}>
+        <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel={clearLabel} hitSlop={8} style={({ pressed }) => [styles.barClose, { backgroundColor: c.chip }, pressed && styles.pressed]}>
           <Icon name="close" size={14} weight="semibold" tintColor={c.textSecondary} />
         </Pressable>
       </View>
@@ -849,7 +888,7 @@ export function SelectionBar({
         style={({ pressed }) => [styles.barButton, { backgroundColor: c.accent }, (pressed || clash) && styles.pressed]}
       >
         <Text style={[styles.barButtonText, { color: c.onAccent }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>
-          予約する
+          {action}
         </Text>
       </Pressable>
     </View>

@@ -1,8 +1,10 @@
-// 時間割で選んだ時間を、画面を移らずに予約する: 件名・種別を入れる下からのシート（QuickBookSheet）と、予約したあとの知らせ（BookedToast）。
+// 時間割で選んだ時間を、画面を移らずに予約する・変える: 件名・種別を入れる下からのシート（QuickBookSheet）と、そのあとの知らせ（DoneToast）。
 // シートには会議室・日・時間が出ているので、確かめのダイアログは出さない。予約したら、時間割に自分の予約として出し、しばらく「取り消す」を出す
 // （CoCoToru は予約の番号を返さないので、取り消すときにその会議室のその日の予約を読み、同じ時間の自分の予約を消す）。
-// 件名は、最近使ったもの（src/rooms/recentTitles.ts）を押して入れられる。種別は、会議室の最初のものから選び直せる。
-// 詳細も入れたいときは「詳細も入力する」で、入れた件名・種別のまま、新規予約の画面を開く（シートを閉じ終えてから）。
+// 予約を時間割の上で変えているとき（editing）は、件名・種別をその予約から入れ、「変更する」で変え、しばらく「元に戻す」を出す
+// （変える前の会議室・時刻・件名・種別・詳細に戻す。主催者・参加者は、変えても戻してもそのまま）。
+// 件名は、最近使ったもの（src/rooms/recentTitles.ts）を押して入れられる。種別は、会議室で選べるものから選び直せる。
+// 詳細も入れたいときは「詳細も入力する（変更する）」で、入れた値のまま、新規予約（予約の変更）の画面を開く（シートを閉じ終えてから）。
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
@@ -14,8 +16,8 @@ import { sizes, useColors } from '../../core/theme';
 import type { Reservation, ReservationDraft, Room, RoomRules } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
 import { recentTitles, rememberTitle } from '../../rooms/recentTitles';
-import { conflictsOf, draftProblem, lengthText, madeFrom, rangeText } from '../../rooms/roomRules';
-import { cancelReservation, createReservation, loadRoomDay } from '../../rooms/roomsSource';
+import { conflictsOf, draftOf, draftProblem, lengthText, madeFrom, rangeText, sameDraft } from '../../rooms/roomRules';
+import { cancelReservation, createReservation, loadRoomDay, updateReservation } from '../../rooms/roomsSource';
 import { useSession } from '../../session/SessionContext';
 import type { GridSelection } from './DayGrid';
 import { shortDay } from './roomParts';
@@ -24,47 +26,70 @@ const TITLE = '会議室予約';
 const INPUT_ERROR = '入力項目エラー';
 /** シートに出す、最近使った件名の数 */
 const RECENTS_SHOWN = 4;
-/** 予約したあとの知らせを出しておく時間（ミリ秒）。取り消したあとは短く */
+/** 知らせを出しておく時間（ミリ秒）。取り消した・元に戻したあとは短く */
 const TOAST_MS = 8000;
 const UNDONE_MS = 3000;
 
-/** 予約した会議室・日・時間（知らせと「取り消す」に使う） */
+/** 予約した（変えた・取り消した）会議室・日・時間（知らせに出す） */
 export type Booked = GridSelection & { date: string; roomName: string };
 
 /**
- * 選んだ時間で予約するシート。target を渡すと開き、null で閉じる。
- * reservations は、その日の予約（重なりを、送る前に確かめる。読めていなければ null。CoCoToru も断る）
+ * 予約・変更・取消のあとの知らせ。予約は「取り消す」、変更は「元に戻す」（id の予約を restore に戻す）を出す。取消は知らせだけ
+ * （取り消した予約は、主催者・参加者・繰り返しを作り直せないので、戻さない）
+ */
+export type Done =
+  | { kind: 'booked'; at: Booked }
+  | { kind: 'changed'; at: Booked; before: Booked; id: string; restore: ReservationDraft }
+  | { kind: 'cancelled'; at: Booked };
+
+/** 予約を、知らせに出す形にする */
+export function bookedOf(r: { roomId: string; date: string; start: number; end: number }, rooms: readonly Room[]): Booked {
+  return { roomId: r.roomId, date: r.date, start: r.start, end: r.end, roomName: rooms.find((x) => x.id === r.roomId)?.name ?? '' };
+}
+
+/** シートで予約する時間と、変える予約（予約するときは null） */
+export type QuickBookItem = { at: GridSelection; editing: Reservation | null };
+
+/**
+ * 選んだ時間で予約する（editing があれば、その予約を変える）シート。open のあいだ開く（item は、閉じていくあいだも出しておく。
+ * round が替わると入力を始めから。roomParts の useSheetItem）。
+ * reservations は、その日の予約（重なりを、送る前に確かめる。変える予約そのものは見ない。読めていなければ null。CoCoToru も断る）
  */
 export function QuickBookSheet({
-  target,
+  item,
+  open,
+  round,
   rooms,
   date,
   rules,
   reservations,
   onClose,
-  onBooked,
+  onDone,
   onFailed,
   onMore,
 }: {
-  target: GridSelection | null;
+  item: QuickBookItem | null;
+  open: boolean;
+  round: number;
   rooms: readonly Room[];
   date: string;
   rules: RoomRules;
   reservations: readonly Reservation[] | null;
   onClose: () => void;
-  onBooked: (booked: Booked) => void;
-  /** 予約できなかった（ほかの人が先に予約した など。その日の予約を読み直す） */
+  /** 予約した・変えた */
+  onDone: (done: Done) => void;
+  /** 予約・変更できなかった（ほかの人が先に予約した など。その日の予約を読み直す） */
   onFailed: () => void;
-  /** 「詳細も入力する」: シートを閉じ終えたあとに、入れた件名・種別で新規予約の画面を開く */
+  /** 「詳細も入力する（変更する）」: シートを閉じ終えたあとに、入れた値で新規予約（予約の変更）の画面を開く */
   onMore: (draft: ReservationDraft) => void;
 }) {
-  const room = target ? rooms.find((r) => r.id === target.roomId) : undefined;
+  const room = item ? rooms.find((r) => r.id === item.at.roomId) : undefined;
   const after = useRef<(() => void) | null>(null);
   return (
     <Sheet
       compact
-      visible={target !== null && room !== undefined}
-      title={room?.name ?? ''}
+      visible={open && room !== undefined}
+      title={item?.editing ? '予約の変更' : (room?.name ?? '')}
       onClose={onClose}
       onClosed={() => {
         const next = after.current;
@@ -72,16 +97,18 @@ export function QuickBookSheet({
         next?.();
       }}
     >
-      {target && room ? (
+      {item && room ? (
         <QuickBookForm
-          // 開くたびに、入力を空から
-          key={`${target.roomId} ${target.start} ${target.end}`}
-          target={target}
+          // 開くたびに、入力を始めから
+          key={round}
+          target={item.at}
+          editing={item.editing}
           room={room}
+          rooms={rooms}
           date={date}
           rules={rules}
           reservations={reservations}
-          onBooked={onBooked}
+          onDone={onDone}
           onFailed={onFailed}
           onMore={(draft) => {
             after.current = () => onMore(draft);
@@ -95,63 +122,85 @@ export function QuickBookSheet({
 
 function QuickBookForm({
   target,
+  editing,
   room,
+  rooms,
   date,
   rules,
   reservations,
-  onBooked,
+  onDone,
   onFailed,
   onMore,
 }: {
   target: GridSelection;
+  editing: Reservation | null;
   room: Room;
+  rooms: readonly Room[];
   date: string;
   rules: RoomRules;
   reservations: readonly Reservation[] | null;
-  onBooked: (booked: Booked) => void;
+  onDone: (done: Done) => void;
   onFailed: () => void;
   onMore: (draft: ReservationDraft) => void;
 }) {
   const c = useColors();
   const { session } = useSession();
   const { busy, run, guard } = useWrite();
-  const [title, setTitle] = useState('');
-  const [kindId, setKindId] = useState(room.kinds[0]?.id ?? '');
+  const [title, setTitle] = useState(editing?.title ?? '');
+  // 変えるときは、その予約の種別（移した会議室で選べなければ、その会議室の最初の種別）
+  const [kindId, setKindId] = useState(room.kinds.find((k) => k.id === editing?.kind.id)?.id ?? room.kinds[0]?.id ?? '');
   const [recents, setRecents] = useState<string[] | null>(null);
   const input = useRef<TextInputInstance>(null);
+  const changing = editing !== null;
   useEffect(() => {
     let live = true;
     void recentTitles(session!.username).then((list) => {
       if (!live) return;
-      setRecents(list.slice(0, RECENTS_SHOWN));
-      // 最近の件名がなければ、すぐ打てるように欄を選んでおく（キーボードが出て、シートはその上に上がる）
-      if (list.length === 0) input.current?.focus();
+      // 変えるときは、いまの件名を出さない
+      setRecents(list.filter((t) => t !== editing?.title).slice(0, RECENTS_SHOWN));
+      // 予約するときに最近の件名がなければ、すぐ打てるように欄を選んでおく（キーボードが出て、シートはその上に上がる）
+      if (list.length === 0 && !changing) input.current?.focus();
     });
     return () => {
       live = false;
     };
-  }, [session]);
-  const draft: ReservationDraft = { roomId: room.id, date, start: target.start, end: target.end, title: title.trim(), detail: '', kindId };
+  }, [session, changing, editing?.title]);
+  const draft: ReservationDraft = { roomId: room.id, date, start: target.start, end: target.end, title: title.trim(), detail: editing?.detail ?? '', kindId };
+  // 時間・会議室を変えたら、変える前を小さく出す（会議室は、変えたときだけ出す）
+  const otherRoom = editing !== null && editing.roomId !== room.id;
+  const moved = editing !== null && (otherRoom || editing.start !== target.start || editing.end !== target.end);
+  const before = editing ? [otherRoom ? rooms.find((r) => r.id === editing.roomId)?.name : null, rangeText(editing.start, editing.end)].filter(Boolean).join(' ') : '';
 
   const save = async () => {
-    const problem = draftProblem(draft, rules, todayString(), new Date(), { room });
+    const problem = draftProblem(draft, rules, todayString(), new Date(), { room, editing });
     if (problem) return notify(INPUT_ERROR, problem);
-    const clashes = reservations ? conflictsOf({ ...draft, start: target.start, end: target.end }, reservations) : [];
+    if (editing && sameDraft(draft, draftOf(editing))) return notify(TITLE, '予約内容が変更されていません。');
+    const clashes = reservations ? conflictsOf({ ...draft, start: target.start, end: target.end }, reservations, editing?.id) : [];
     if (clashes.length > 0) {
       const text = clashes.map((r) => `${rangeText(r.start, r.end)} ${r.title}（${r.organizer.name}）`).join('\n');
       return notify(INPUT_ERROR, `指定の時間には既に予約があります。\n${text}`);
     }
+    const at = bookedOf({ roomId: room.id, date, start: target.start, end: target.end }, rooms);
+    if (editing) {
+      if (await run(TITLE, () => updateReservation(session!, editing.id, draft))) {
+        onDone({ kind: 'changed', at, before: bookedOf(editing, rooms), id: editing.id, restore: draftOf(editing) });
+      } else onFailed();
+      return;
+    }
     if (await run(TITLE, () => createReservation(session!, draft))) {
       void rememberTitle(session!.username, draft.title);
-      onBooked({ roomId: room.id, date, start: target.start, end: target.end, roomName: room.name });
+      onDone({ kind: 'booked', at });
     } else onFailed();
   };
 
   return (
     <View style={styles.body}>
-      <Text style={[styles.summary, { color: c.textSecondary }]}>
-        {`${shortDay(date)} ${rangeText(target.start, target.end)}（${lengthText(target.end - target.start)}）`}
-      </Text>
+      <View style={styles.summary}>
+        <Text style={[styles.summaryText, { color: changing ? c.text : c.textSecondary }]}>
+          {`${otherRoom ? `${room.name}・` : ''}${shortDay(date)} ${rangeText(target.start, target.end)}（${lengthText(target.end - target.start)}）`}
+        </Text>
+        {moved ? <Text style={[styles.summaryBefore, { color: c.textSecondary }]}>{`変更前 ${before}`}</Text> : null}
+      </View>
       <TextInput
         ref={input}
         value={title}
@@ -209,43 +258,53 @@ function QuickBookForm({
         onPress={() => onMore(draft)}
         disabled={busy}
         accessibilityRole="button"
-        accessibilityHint="新規予約の画面を開きます"
+        accessibilityHint={changing ? '予約の変更の画面を開きます' : '新規予約の画面を開きます'}
         style={({ pressed }) => [styles.more, pressed && styles.pressed]}
       >
-        <Text style={[styles.moreText, { color: c.accent }]}>詳細も入力する</Text>
+        <Text style={[styles.moreText, { color: c.accent }]}>{changing ? '詳細も変更する' : '詳細も入力する'}</Text>
         <Icon name="chevron-forward" size={13} weight="semibold" tintColor={c.accent} />
       </Pressable>
-      <Button title="予約する" onPress={guard(save)} busy={busy} disabled={!draft.title} />
+      <Button title={changing ? '変更する' : '予約する'} onPress={guard(save)} busy={busy} disabled={!draft.title} />
     </View>
   );
 }
 
+/** 知らせの字（済んだとき・戻したとき）と、戻す押し手の字 */
+const TOAST_TEXT: Record<Done['kind'], { done: string; undone: string; undo: string | null }> = {
+  booked: { done: '予約しました', undone: '予約を取り消しました', undo: '取り消す' },
+  changed: { done: '予約を変更しました', undone: '変更を元に戻しました', undo: '元に戻す' },
+  cancelled: { done: '予約を取り消しました', undone: '', undo: null },
+};
+
 /**
- * 予約したあとに、画面の下に浮かせる知らせ（「予約しました」と「取り消す」）。しばらくしたら onDone で消す。
- * 取り消したら「予約を取り消しました」に変え、少しして消す。onChanged は、その日の予約を読み直す
+ * 予約・変更・取消のあとに、画面の下に浮かせる知らせ（「予約しました」と「取り消す」など）。しばらくしたら onDone で消す。
+ * 取り消した・元に戻したら字を変え、少しして消す。onChanged は、その日の予約を読み直す
  */
-export function BookedToast({ booked, bottom, onDone, onChanged }: { booked: Booked; bottom: number; onDone: () => void; onChanged: () => void }) {
+export function DoneToast({ done, bottom, onDone, onChanged }: { done: Done; bottom: number; onDone: () => void; onChanged: () => void }) {
   const c = useColors();
   const { session } = useSession();
   const { busy, run, guard } = useWrite();
   const [undone, setUndone] = useState(false);
-  const done = useRef(onDone);
+  const text = TOAST_TEXT[done.kind];
+  const shown = undone && done.kind === 'changed' ? done.before : done.at;
+  const hide = useRef(onDone);
   useEffect(() => {
-    done.current = onDone;
+    hide.current = onDone;
   }, [onDone]);
-  // 取り消しているあいだは消さない
+  // 戻しているあいだは消さない
   useEffect(() => {
     if (busy) return;
-    const timer = setTimeout(() => done.current(), undone ? UNDONE_MS : TOAST_MS);
+    const timer = setTimeout(() => hide.current(), undone ? UNDONE_MS : TOAST_MS);
     return () => clearTimeout(timer);
   }, [busy, undone]);
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(undone ? '予約を取り消しました' : '予約しました');
-  }, [undone]);
+    AccessibilityInfo.announceForAccessibility(undone ? text.undone : text.done);
+  }, [undone, text]);
 
   const undo = async () => {
     const ok = await run(TITLE, async () => {
-      const made = madeFrom(booked, await loadRoomDay(session!, booked.roomId, booked.date));
+      if (done.kind === 'changed') return updateReservation(session!, done.id, done.restore);
+      const made = madeFrom(done.at, await loadRoomDay(session!, done.at.roomId, done.at.date));
       if (!made) throw new Error('予約が見つかりませんでした。予約一覧から取り消してください。');
       await cancelReservation(session!, made.id);
     });
@@ -260,14 +319,21 @@ export function BookedToast({ booked, bottom, onDone, onChanged }: { booked: Boo
     >
       <Icon name="check-filled" size={24} tintColor={c.available.text} />
       <View style={styles.toastText}>
-        <Text style={[styles.toastTitle, { color: c.text }]}>{undone ? '予約を取り消しました' : '予約しました'}</Text>
+        <Text style={[styles.toastTitle, { color: c.text }]}>{undone ? text.undone : text.done}</Text>
         <Text style={[styles.toastSub, { color: c.textSecondary }]} numberOfLines={1}>
-          {`${booked.roomName}・${shortDay(booked.date)} ${rangeText(booked.start, booked.end)}`}
+          {`${shown.roomName}・${shortDay(shown.date)} ${rangeText(shown.start, shown.end)}`}
         </Text>
       </View>
-      {undone ? null : (
-        <Pressable onPress={guard(undo)} disabled={busy} accessibilityRole="button" accessibilityLabel="予約を取り消す" hitSlop={6} style={({ pressed }) => [styles.undo, pressed && styles.pressed]}>
-          {busy ? <ActivityIndicator color={c.textSecondary} /> : <Text style={[styles.undoText, { color: c.accent }]}>取り消す</Text>}
+      {undone || !text.undo ? null : (
+        <Pressable
+          onPress={guard(undo)}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={done.kind === 'changed' ? '変更を元に戻す' : '予約を取り消す'}
+          hitSlop={6}
+          style={({ pressed }) => [styles.undo, pressed && styles.pressed]}
+        >
+          {busy ? <ActivityIndicator color={c.textSecondary} /> : <Text style={[styles.undoText, { color: c.accent }]}>{text.undo}</Text>}
         </Pressable>
       )}
     </View>
@@ -276,7 +342,9 @@ export function BookedToast({ booked, bottom, onDone, onChanged }: { booked: Boo
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: 20, gap: 12 },
-  summary: { fontSize: 15, marginTop: -8, fontVariant: ['tabular-nums'] },
+  summary: { marginTop: -8, gap: 2 },
+  summaryText: { fontSize: 15, fontVariant: ['tabular-nums'] },
+  summaryBefore: { fontSize: 13, fontVariant: ['tabular-nums'] },
   input: { minHeight: 50, borderRadius: sizes.radius, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, fontSize: 17 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 40, maxWidth: '100%', borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, justifyContent: 'center' },

@@ -15,6 +15,7 @@ import {
   canBookOn,
   closedDaysText,
   conflictsOf,
+  draftOf,
   draftProblem,
   earliestStart,
   firstRoomDay,
@@ -29,10 +30,12 @@ import {
   lengthText,
   madeFrom,
   minutesOf,
+  movableOnGrid,
   nudgeSpan,
   nowOn,
   overlaps,
   roomDayFrom,
+  sameDraft,
   shiftSpan,
   spanAt,
   tapSpanAt,
@@ -233,6 +236,37 @@ describe('タップで選ぶ時間と、下の帯（長さ・ずらし）', () =
     expect(madeFrom(made, [r(720, 780, { mine: true, editable: false })])).toBeNull(); // 変えられない
     expect(madeFrom({ ...made, end: 765 }, [mine])).toBeNull();
     expect(madeFrom({ ...made, roomId: 'b' }, [mine])).toBeNull();
+  });
+});
+
+describe('予約を時間割の上で変える', () => {
+  test('タップ・長押しで出し直す枠は、渡した長さ（変えている予約の長さ）。次の予約で止める', () => {
+    const list = [r(600, 660), r(780, 840)];
+    expect(tapSpanAt(11 * 60 + 5, list, rules, null, 90)).toEqual({ start: 660, end: 750 }); // 11:00〜12:30
+    expect(tapSpanAt(12 * 60 + 5, list, rules, null, 90)).toEqual({ start: 720, end: 780 }); // 13:00 の予約まで
+    expect(spanAt(14 * 60 + 20, list, rules, null, 30)).toEqual({ start: 855, end: 885 }); // 14:15〜14:45
+  });
+
+  test('時間割の上で変えられるのは、変えられる予約で、刻みにそろい、予約できる時間の中の、まだ始まっていないもの', () => {
+    const mine = (start: number, end: number, extra: Partial<Reservation> = {}) => r(start, end, { mine: true, editable: true, ...extra });
+    expect(movableOnGrid(mine(600, 660), rules, null)).toBe(true);
+    expect(movableOnGrid(mine(600, 660), rules, 9 * 60 + 50)).toBe(true); // いまは 9:50（始まりは 10:00）
+    expect(movableOnGrid(r(600, 660), rules, null)).toBe(false); // 変えられない予約
+    expect(movableOnGrid(mine(600, 660), rules, 10 * 60 + 10)).toBe(false); // 使用中
+    expect(movableOnGrid(mine(605, 660), rules, null)).toBe(false); // 15 分刻みでない
+    expect(movableOnGrid(mine(0, 600), rules, null)).toBe(false); // 前の日からの予約（0 時から）
+    expect(movableOnGrid(mine(1200, 1440), rules, null)).toBe(false); // 次の日へ続く予約（24 時まで）
+    expect(movableOnGrid(mine(600, 660, { hidden: true }), rules, null)).toBe(false);
+  });
+
+  test('予約を入力の形にし、何も変えていないかを比べる', () => {
+    const x = r(600, 660, { title: '定例', detail: 'メモ', kind: { id: 'guest', name: '来客' } });
+    const draft = draftOf(x);
+    expect(draft).toEqual({ roomId: 'a', date: '2026-12-14', start: 600, end: 660, title: '定例', detail: 'メモ', kindId: 'guest' });
+    expect(sameDraft(draft, { ...draft })).toBe(true);
+    expect(sameDraft(draft, { ...draft, end: 675 })).toBe(false);
+    expect(sameDraft(draft, { ...draft, title: '定例会' })).toBe(false);
+    expect(sameDraft(draft, { ...draft, kindId: 'internal' })).toBe(false);
   });
 });
 

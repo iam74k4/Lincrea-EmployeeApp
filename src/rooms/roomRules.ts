@@ -1,5 +1,5 @@
 // 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間（タップ・長押し・つまみ・下の帯の長さとずらし）・
-// 登録した予約の見つけ方・見る日・入力の確かめ。
+// 登録した予約の見つけ方・時間割の上で変えられる予約・見る日・入力の確かめ。
 // 「いま」は日本の時刻で比べる（CoCoToru の予約は日本の時刻。core/clock の japanTime）。today は core/clock の todayString（日本の暦の日）。
 import { isNationalHoliday } from '../attendance/attendanceSchedule';
 import { addDays, dateOf } from '../core/calendar';
@@ -107,14 +107,15 @@ export function earliestStart(rules: RoomRules, now: number | null): number {
 
 /**
  * 時間割で空いている所を長押ししたときに選ぶ時間: 押した時刻を刻みに切り下げた所から 1 時間（次の予約・予約できる時間の終わりまで）。
+ * length を渡すと、その長さ（予約を時間割の上で変えているときは、いまの長さ）。
  * 予約の上・過ぎた時間・空きが刻みより短い所は null。reservations は、その会議室のその日の予約
  */
-export function spanAt(minute: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null): Span | null {
+export function spanAt(minute: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null, length = 60): Span | null {
   if (now !== null && minute < now) return null;
   const start = Math.max(Math.floor(minute / rules.step) * rules.step, earliestStart(rules, now));
   const free = freeSpans(reservations, rules, now).find((s) => s.start <= start && start < s.end);
   if (!free) return null;
-  const end = Math.min(start + 60, free.end);
+  const end = Math.min(start + length, free.end);
   return end - start >= rules.step ? { start, end } : null;
 }
 
@@ -123,15 +124,16 @@ export const TAP_SNAP = 30;
 
 /**
  * 時間割で空いている所をタップしたときに選ぶ時間: 押した時刻を 30 分に切り下げた所から 1 時間（次の予約・予約できる時間の終わりまで）。
+ * length を渡すと、その長さ（予約を時間割の上で変えているときは、いまの長さ）。
  * 切り下げた所が空きの前（予約の終わり・いまの時刻）なら、空きの始まり（刻みに切り上げ）から。
  * 予約の上・過ぎた時間・空きが刻みより短い所は null。reservations は、その会議室のその日の予約
  */
-export function tapSpanAt(minute: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null): Span | null {
+export function tapSpanAt(minute: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null, length = 60): Span | null {
   if (now !== null && minute < now) return null;
   const free = freeSpans(reservations, rules, now).find((s) => s.start <= minute && minute < s.end);
   if (!free) return null;
   const start = Math.max(Math.floor(minute / TAP_SNAP) * TAP_SNAP, Math.ceil(free.start / rules.step) * rules.step);
-  const end = Math.min(start + 60, free.end);
+  const end = Math.min(start + length, free.end);
   return end - start >= rules.step ? { start, end } : null;
 }
 
@@ -173,6 +175,27 @@ export function lengthText(minutes: number): string {
  */
 export function madeFrom(draft: { roomId: string; date: string; start: number; end: number }, reservations: readonly Reservation[]): Reservation | null {
   return reservations.find((r) => r.roomId === draft.roomId && r.date === draft.date && r.start === draft.start && r.end === draft.end && r.mine && r.editable) ?? null;
+}
+
+/** 予約を、入力の形にする（変更の入力の始まり・変更を元に戻すとき） */
+export function draftOf(r: Reservation): ReservationDraft {
+  return { roomId: r.roomId, date: r.date, start: r.start, end: r.end, title: r.title, detail: r.detail, kindId: r.kind.id };
+}
+
+/** 2 つの入力が同じか（変更で、何も変えていないか） */
+export function sameDraft(a: ReservationDraft, b: ReservationDraft): boolean {
+  return a.roomId === b.roomId && a.date === b.date && a.start === b.start && a.end === b.end && a.title === b.title && a.detail === b.detail && a.kindId === b.kindId;
+}
+
+/**
+ * 予約を、時間割の上で（つまみ・下の帯で時間を動かして）変えられるか。変えられる予約（editable）のうち、時刻が刻みにそろい、
+ * 予約できる時間の中にあって、まだ始まっていないもの（now は今日のいまの時刻。ほかの日は null）。
+ * ほかの予約（使用中・15 分刻みでない・日をまたぐ など）は、予約の変更の画面で変える
+ */
+export function movableOnGrid(r: Reservation, rules: RoomRules, now: number | null): boolean {
+  if (!r.editable || r.hidden) return false;
+  if (r.start % rules.step !== 0 || r.end % rules.step !== 0) return false;
+  return r.start >= earliestStart(rules, now) && r.end <= rules.close && r.end > r.start;
 }
 
 /**

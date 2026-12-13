@@ -11,7 +11,7 @@ import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { addDays } from '../../core/calendar';
 import type { Reservation, ReservationDraft, Room } from '../../models/rooms';
-import { conflictsOf, draftProblem, firstRoomDay, hm, isBookable, isPast, isRoomDay, minutesOf, nowOn, rangeText, roomDayFrom } from '../../rooms/roomRules';
+import { conflictsOf, draftOf, draftProblem, firstRoomDay, hm, isBookable, isPast, isRoomDay, minutesOf, nowOn, rangeText, roomDayFrom, sameDraft } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { createReservation, loadReservation, loadSiteDay, updateReservation, type RoomsBase } from '../../rooms/roomsSource';
 import { rememberTitle } from '../../rooms/recentTitles';
@@ -62,8 +62,25 @@ export function NewReservationScreen({
   );
 }
 
-/** 予約の変更（変えられる予約で、まだ終わっていないものだけ） */
-export function EditReservationScreen({ id }: { id: string }) {
+/**
+ * 予約の変更（変えられる予約で、まだ終わっていないものだけ）。会議室・時刻・件名・種別は、開いた所（時間割の上で変えていた途中）から
+ * 入れておける（時刻は分の数の文字。会議室は、予約できて、同じ拠点のものだけ）
+ */
+export function EditReservationScreen({
+  id,
+  roomId,
+  start,
+  end,
+  title,
+  kindId,
+}: {
+  id: string;
+  roomId?: string;
+  start?: string;
+  end?: string;
+  title?: string;
+  kindId?: string;
+}) {
   const { session } = useSession();
   const base = useRoomsBase();
   const one = useServerData(async (signal) => ({ r: await loadReservation(session!, id, { signal }) }), [session, id]);
@@ -72,7 +89,7 @@ export function EditReservationScreen({ id }: { id: string }) {
     <Frame base={{ ...base, data: both, loading: base.loading || one.loading, failure: base.failure ?? one.failure }}>
       {(b) =>
         b.found && b.found.editable && !isPast(b.found, todayString(), new Date()) ? (
-          <ReservationForm base={b} initial={draftOf(b.found)} editing={b.found} />
+          <ReservationForm base={b} initial={carried(b.found, b.rooms, { roomId, start, end, title, kindId })} editing={b.found} />
         ) : (
           <Screen>
             <Empty text="変更できる予約が見つかりませんでした。" />
@@ -83,8 +100,22 @@ export function EditReservationScreen({ id }: { id: string }) {
   );
 }
 
-function draftOf(r: Reservation): ReservationDraft {
-  return { roomId: r.roomId, date: r.date, start: r.start, end: r.end, title: r.title, detail: r.detail, kindId: r.kind.id };
+/** 変える予約に、開いた所で変えていた会議室・時刻・件名・種別を入れる（読めない値・選べない会議室や種別は、予約のまま） */
+function carried(r: Reservation, rooms: readonly Room[], at: { roomId?: string; start?: string; end?: string; title?: string; kindId?: string }): ReservationDraft {
+  const draft = draftOf(r);
+  const time = (t?: string) => (t !== undefined && /^\d+$/.test(t) ? Number(t) : null);
+  const now = rooms.find((x) => x.id === r.roomId);
+  const room = rooms.find((x) => x.id === at.roomId && x.siteId === now?.siteId && isBookable(x)) ?? now;
+  const start = time(at.start);
+  const end = time(at.end);
+  const kindId = room?.kinds.find((k) => k.id === at.kindId)?.id ?? (room?.kinds.some((k) => k.id === draft.kindId) ? draft.kindId : (room?.kinds[0]?.id ?? draft.kindId));
+  return {
+    ...draft,
+    roomId: room?.id ?? draft.roomId,
+    ...(start !== null && end !== null && end > start ? { start, end } : null),
+    title: at.title ?? draft.title,
+    kindId,
+  };
 }
 
 /** 読み込み中・読めなかったときは、画面の地の上に出す */
@@ -105,17 +136,14 @@ function Frame<T>({
   );
 }
 
-function same(a: ReservationDraft, b: ReservationDraft): boolean {
-  return a.roomId === b.roomId && a.date === b.date && a.start === b.start && a.end === b.end && a.title === b.title && a.detail === b.detail && a.kindId === b.kindId;
-}
-
 function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial: ReservationDraft; editing?: Reservation }) {
   const { session } = useSession();
   const { sites, rooms, rules } = base;
   const today = todayString();
   const [draft, setDraft] = useState(initial);
   const [siteId, setSiteId] = useState(() => rooms.find((r) => r.id === initial.roomId)?.siteId ?? lastSiteId(sites));
-  const { leave } = useUnsavedGuard(!same(draft, initial));
+  // 変更は、予約のままでなければ確かめる（時間割の上で変えた途中の値を入れて開いたときも）
+  const { leave } = useUnsavedGuard(!sameDraft(draft, editing ? draftOf(editing) : initial));
   const { busy, run, guard } = useWrite();
   const set = (patch: Partial<ReservationDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -140,7 +168,7 @@ function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial:
   const save = async () => {
     const problem = draftProblem(draft, rules, today, new Date(), { room, editing });
     if (problem) return notify(INPUT_ERROR, problem);
-    if (editing && same(draft, draftOf(editing))) return notify(TITLE, '予約内容が変更されていません。');
+    if (editing && sameDraft(draft, draftOf(editing))) return notify(TITLE, '予約内容が変更されていません。');
     if (clashes.length > 0) return notify(INPUT_ERROR, `指定の時間には既に予約があります。\n${clashText}`);
     const site = sites.find((s) => s.id === room?.siteId);
     const what = [`${site?.name ?? ''} ${room?.name ?? ''}`, `${dateLabel(draft.date)} ${rangeText(draft.start!, draft.end!)}`, draft.title.trim()].join('\n');
