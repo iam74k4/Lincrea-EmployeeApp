@@ -14,14 +14,29 @@ import type { Reservation, ReservationDraft, Room } from '../../models/rooms';
 import { conflictsOf, draftProblem, firstRoomDay, hm, isBookable, isPast, isRoomDay, minutesOf, nowOn, rangeText, roomDayFrom } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { createReservation, loadReservation, loadSiteDay, updateReservation, type RoomsBase } from '../../rooms/roomsSource';
+import { rememberTitle } from '../../rooms/recentTitles';
 import { useSession } from '../../session/SessionContext';
 import { lastSiteId, RoomsLoaded, RoomsNote, TimeScale, Timeline, useRoomsBase } from './roomParts';
 
 const TITLE = '会議室予約';
 const INPUT_ERROR = '入力項目エラー';
 
-/** 新規予約（会議室・日・時刻は、開いた所から入れておける。分の数の文字） */
-export function NewReservationScreen({ roomId, date, start, end }: { roomId?: string; date?: string; start?: string; end?: string }) {
+/** 新規予約（会議室・日・時刻・件名・種別は、開いた所から入れておける。時刻は分の数の文字） */
+export function NewReservationScreen({
+  roomId,
+  date,
+  start,
+  end,
+  title,
+  kindId,
+}: {
+  roomId?: string;
+  date?: string;
+  start?: string;
+  end?: string;
+  title?: string;
+  kindId?: string;
+}) {
   const base = useRoomsBase();
   return (
     <Frame base={base}>
@@ -36,9 +51,10 @@ export function NewReservationScreen({ roomId, date, start, end }: { roomId?: st
           date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today ? roomDayFrom(date, b.rules) : firstRoomDay(today, b.rules, new Date()),
           start: time(start),
           end: time(end),
-          title: '',
+          title: title ?? '',
           detail: '',
-          kindId: room?.kinds[0]?.id ?? '',
+          // 種別は、その会議室で選べるものだけ（なければ会議室の最初の種別）
+          kindId: room?.kinds.find((k) => k.id === kindId)?.id ?? room?.kinds[0]?.id ?? '',
         };
         return <ReservationForm base={b} initial={initial} />;
       }}
@@ -134,6 +150,7 @@ function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial:
       else await createReservation(session!, draft);
     });
     if (ok) {
+      if (!editing) void rememberTitle(session!.username, draft.title);
       await notify(TITLE, editing ? '予約を変更しました。' : '予約しました。');
       leave();
     } else {

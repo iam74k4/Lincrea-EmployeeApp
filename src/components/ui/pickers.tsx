@@ -10,6 +10,7 @@ import { GlassView } from 'expo-glass-effect';
 import { useGlass } from '../GlassButton';
 import { ReloginHost } from '../ReloginSheet';
 import { Button, OnGlass } from './kit';
+import { useKeyboardOverlap } from './useKeyboard';
 import { Icon } from '../../platform/icons';
 import { MODAL_REPORTS_DISMISS } from '../../platform/modal';
 import { japanTime, todayString } from '../../core/clock';
@@ -121,13 +122,16 @@ export function Sheet({
   onClose: () => void;
   /** 閉じ終えた（確かめ〔Alert〕を出してよい。src/platform/modal.ts） */
   onClosed?: () => void;
-  /** 中身の高さだけの、下からのシートにする（日付・時刻。後ろの画面が見えたまま選べる。後ろを押すと閉じる） */
+  /** 中身の高さだけの、下からのシートにする（日付・時刻・会議室の予約。後ろの画面が見えたまま選べる。後ろを押すと閉じる。キーボードが出たら、その上に上げる） */
   compact?: boolean;
   children: ReactNode;
 }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const glass = useGlass();
+  // 小さいシートに入力欄があるときは、キーボードの上に上げる（下の端からの余白の代わりに、キーボードに重なる高さ）
+  const back = useRef<ComponentRef<typeof View>>(null);
+  const keyboard = useKeyboardOverlap(back);
   // 小さいシートは、後ろを暗くしながら（フェード）、中身を下から出す
   const [rise] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -166,12 +170,12 @@ export function Sheet({
         onRequestClose={onClose}
         onDismiss={MODAL_REPORTS_DISMISS ? () => closedRef.current?.() : undefined}
       >
-        <View style={styles.compactBack}>
+        <View ref={back} style={styles.compactBack}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="閉じる" accessibilityRole="button" />
           {/* iOS 26 の小さいシートと同じく、下と左右を少しあけて浮かせる。ガラスが使えれば地を Liquid Glass に */}
           <Animated.View
             accessibilityViewIsModal
-            style={[styles.compactWrap, { marginBottom: Math.max(8, insets.bottom - 20) }, { transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [400, 0] }) }] }]}
+            style={[styles.compactWrap, { marginBottom: keyboard > 0 ? keyboard + 8 : Math.max(8, insets.bottom - 20) }, { transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [400, 0] }) }] }]}
           >
             {glass ? (
               <GlassView glassEffectStyle="regular" style={styles.compactCard}>

@@ -25,12 +25,17 @@ import {
   isPast,
   isRoomDay,
   keepAhead,
+  lengthChoices,
+  lengthText,
+  madeFrom,
   minutesOf,
+  nudgeSpan,
   nowOn,
   overlaps,
   roomDayFrom,
   shiftSpan,
   spanAt,
+  tapSpanAt,
 } from '../rooms/roomRules';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -161,6 +166,73 @@ describe('時間割で選ぶ時間（長押しとつまみ）', () => {
 
   test('重なっている枠のつまみは、予約では止めない（予約できる時間で止める）', () => {
     expect(shiftSpan({ start: 630, end: 690 }, 'end', 200, list, rules, null)).toEqual({ start: 630, end: 885 });
+  });
+});
+
+describe('タップで選ぶ時間と、下の帯（長さ・ずらし）', () => {
+  // 10:00〜11:00 と 13:00〜14:00 に予約がある会議室
+  const list = [r(600, 660), r(780, 840)];
+
+  test('タップ: 押した時刻を 30 分に切り下げた所から 1 時間。次の予約・予約できる時間の終わりで止める', () => {
+    expect(tapSpanAt(12 * 60 + 5, list, rules, null)).toEqual({ start: 720, end: 780 }); // 12:05 → 12:00〜13:00
+    expect(tapSpanAt(12 * 60 + 25, list, rules, null)).toEqual({ start: 720, end: 780 }); // 12:25 も 12:00 から（長押しは 12:15 から）
+    expect(tapSpanAt(12 * 60 + 40, list, rules, null)).toEqual({ start: 750, end: 780 }); // 12:30〜13:00（13:00 の予約まで）
+    expect(tapSpanAt(20 * 60 + 50, list, rules, null)).toEqual({ start: 1230, end: 1260 }); // 21:00 で止める
+  });
+
+  test('タップ: 切り下げた所が予約の中・いまより前なら、空きの始まり（刻みに切り上げ）から', () => {
+    expect(tapSpanAt(11 * 60 + 5, [r(600, 665)], rules, null)).toEqual({ start: 675, end: 735 }); // 11:05 の予約の終わり → 11:15 から
+    expect(tapSpanAt(11 * 60 + 20, list, rules, 11 * 60 + 10)).toEqual({ start: 675, end: 735 }); // いまは 11:10 → 11:15 から
+  });
+
+  test('タップ: 予約の上・過ぎた時間・刻み 1 つも空いていない所では選ばない', () => {
+    expect(tapSpanAt(10 * 60 + 30, list, rules, null)).toBeNull();
+    expect(tapSpanAt(9 * 60 + 30, list, rules, 11 * 60)).toBeNull(); // いまは 11:00
+    expect(tapSpanAt(10 * 60 + 5, [r(540, 600), r(610, 660)], rules, null)).toBeNull(); // 10:00〜10:10 は刻み（15 分）より短い
+  });
+
+  test('‹ ›: 長さを保って刻みごとにずらす。予約に重なる・過ぎた時間・予約できる時間の外へは、ずらせない（null）', () => {
+    const span = { start: 690, end: 750 }; // 11:30〜12:30
+    expect(nudgeSpan(span, 15, list, rules, null)).toEqual({ start: 705, end: 765 });
+    expect(nudgeSpan(span, -15, list, rules, null)).toEqual({ start: 675, end: 735 });
+    expect(nudgeSpan({ start: 660, end: 720 }, -15, list, rules, null)).toBeNull(); // 10:00〜11:00 の予約に重なる
+    expect(nudgeSpan({ start: 720, end: 780 }, 15, list, rules, null)).toBeNull(); // 13:00 の予約に重なる
+    expect(nudgeSpan({ start: 540, end: 600 }, -15, [], rules, null)).toBeNull(); // 9:00 より前
+    expect(nudgeSpan({ start: 1200, end: 1260 }, 15, [], rules, null)).toBeNull(); // 21:00 より後
+    expect(nudgeSpan({ start: 690, end: 750 }, -15, list, rules, 11 * 60 + 20)).toBeNull(); // いまは 11:20 → 11:15 からにはできない
+  });
+
+  test('長さ: 始まりから、その長さで予約に重ならず、予約できる時間に収まるものだけ選べる', () => {
+    const ok = (span: { start: number; end: number }, l: typeof list) => lengthChoices(span, l, rules).map((c) => [c.label, c.ok]);
+    expect(ok({ start: 690, end: 720 }, list)).toEqual([
+      ['30分', true],
+      ['1時間', true],
+      ['1.5時間', true], // 11:30〜13:00
+      ['2時間', false], // 13:00 の予約に重なる
+    ]);
+    expect(ok({ start: 1200, end: 1230 }, [])).toEqual([
+      ['30分', true],
+      ['1時間', true],
+      ['1.5時間', false], // 21:00 を越える
+      ['2時間', false],
+    ]);
+  });
+
+  test('長さの言い方', () => {
+    expect(lengthText(15)).toBe('15分');
+    expect(lengthText(60)).toBe('1時間');
+    expect(lengthText(75)).toBe('1時間15分');
+    expect(lengthText(120)).toBe('2時間');
+  });
+
+  test('登録した予約: 同じ会議室・日・時間の、自分が変えられる予約（取り消すため）', () => {
+    const made = { roomId: 'a', date: '2026-12-14', start: 720, end: 780 };
+    const mine = r(720, 780, { id: 'new', mine: true, editable: true });
+    expect(madeFrom(made, [r(600, 660), mine])?.id).toBe('new');
+    expect(madeFrom(made, [r(720, 780)])).toBeNull(); // ほかの人の予約（先に入った）
+    expect(madeFrom(made, [r(720, 780, { mine: true, editable: false })])).toBeNull(); // 変えられない
+    expect(madeFrom({ ...made, end: 765 }, [mine])).toBeNull();
+    expect(madeFrom({ ...made, roomId: 'b' }, [mine])).toBeNull();
   });
 });
 

@@ -67,9 +67,10 @@ export function useRoomsBase() {
   return useServerData((signal) => loadRoomsBase(session!, { signal }), [session]);
 }
 
-/** 新規予約の画面を、時間割で選んだ会議室・日・時刻を入れて開く */
-export function openNewReservation(at: { roomId: string; date: string; start: number; end: number }) {
-  router.push({ pathname: '/rooms/new', params: { roomId: at.roomId, date: at.date, start: String(at.start), end: String(at.end) } });
+/** 新規予約の画面を、時間割で選んだ会議室・日・時刻（と、予約のシートで入れた件名・種別）を入れて開く */
+export function openNewReservation(at: { roomId: string; date: string; start: number; end: number; title?: string; kindId?: string }) {
+  const more = { ...(at.title ? { title: at.title } : {}), ...(at.kindId ? { kindId: at.kindId } : {}) };
+  router.push({ pathname: '/rooms/new', params: { roomId: at.roomId, date: at.date, start: String(at.start), end: String(at.end), ...more } });
 }
 
 export function openReservation(id: string) {

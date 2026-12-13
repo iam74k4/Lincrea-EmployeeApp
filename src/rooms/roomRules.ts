@@ -1,4 +1,5 @@
-// 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間・見る日・入力の確かめ。
+// 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間（タップ・長押し・つまみ・下の帯の長さとずらし）・
+// 登録した予約の見つけ方・見る日・入力の確かめ。
 // 「いま」は日本の時刻で比べる（CoCoToru の予約は日本の時刻。core/clock の japanTime）。today は core/clock の todayString（日本の暦の日）。
 import { isNationalHoliday } from '../attendance/attendanceSchedule';
 import { addDays, dateOf } from '../core/calendar';
@@ -115,6 +116,63 @@ export function spanAt(minute: number, reservations: readonly Reservation[], rul
   if (!free) return null;
   const end = Math.min(start + 60, free.end);
   return end - start >= rules.step ? { start, end } : null;
+}
+
+/** タップで選ぶときに、押した時刻を切り下げる幅（分）。刻み（15 分）より粗くして、狙った時刻から始めやすくする */
+export const TAP_SNAP = 30;
+
+/**
+ * 時間割で空いている所をタップしたときに選ぶ時間: 押した時刻を 30 分に切り下げた所から 1 時間（次の予約・予約できる時間の終わりまで）。
+ * 切り下げた所が空きの前（予約の終わり・いまの時刻）なら、空きの始まり（刻みに切り上げ）から。
+ * 予約の上・過ぎた時間・空きが刻みより短い所は null。reservations は、その会議室のその日の予約
+ */
+export function tapSpanAt(minute: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null): Span | null {
+  if (now !== null && minute < now) return null;
+  const free = freeSpans(reservations, rules, now).find((s) => s.start <= minute && minute < s.end);
+  if (!free) return null;
+  const start = Math.max(Math.floor(minute / TAP_SNAP) * TAP_SNAP, Math.ceil(free.start / rules.step) * rules.step);
+  const end = Math.min(start + 60, free.end);
+  return end - start >= rules.step ? { start, end } : null;
+}
+
+/**
+ * 選んだ時間を、長さを保って delta 分ずらす（下の帯の ‹ ›）。予約に重なる・過ぎた時間・予約できる時間の外になるなら null（押せない）。
+ * reservations は、その会議室のその日の予約
+ */
+export function nudgeSpan(span: Span, delta: number, reservations: readonly Reservation[], rules: RoomRules, now: number | null): Span | null {
+  const next = { start: span.start + delta, end: span.end + delta };
+  if (next.start < earliestStart(rules, now) || next.end > rules.close) return null;
+  return reservations.some((r) => overlaps(r, next)) ? null : next;
+}
+
+/** 下の帯で選べる長さ（分）と、その札の字 */
+export const LENGTHS: readonly { minutes: number; label: string }[] = [
+  { minutes: 30, label: '30分' },
+  { minutes: 60, label: '1時間' },
+  { minutes: 90, label: '1.5時間' },
+  { minutes: 120, label: '2時間' },
+];
+
+/** 選んだ時間の始まりから、その長さにできるか（予約に重ならず、予約できる時間の終わりまでに収まる）。LENGTHS の順 */
+export function lengthChoices(span: Span, reservations: readonly Reservation[], rules: RoomRules): { minutes: number; label: string; ok: boolean }[] {
+  return LENGTHS.map((l) => {
+    const next = { start: span.start, end: span.start + l.minutes };
+    return { ...l, ok: next.end <= rules.close && !reservations.some((r) => overlaps(r, next)) };
+  });
+}
+
+/** 長さの言い方（「45分」「1時間」「1時間15分」） */
+export function lengthText(minutes: number): string {
+  if (minutes < 60) return `${minutes}分`;
+  return minutes % 60 === 0 ? `${minutes / 60}時間` : `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
+}
+
+/**
+ * 登録した予約を、その日の予約の中から探す（「取り消す」で消す予約。CoCoToru は、登録しても予約の番号を返さないので）。
+ * 同じ会議室の同じ時間に重なる予約は 1 つしかないので、会議室・日・始まり・終わりが同じで、自分が変えられる予約
+ */
+export function madeFrom(draft: { roomId: string; date: string; start: number; end: number }, reservations: readonly Reservation[]): Reservation | null {
+  return reservations.find((r) => r.roomId === draft.roomId && r.date === draft.date && r.start === draft.start && r.end === draft.end && r.mine && r.editable) ?? null;
 }
 
 /**
