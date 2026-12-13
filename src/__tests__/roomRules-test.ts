@@ -35,6 +35,7 @@ import {
   nudgeSpan,
   nowOn,
   overlaps,
+  roomChoices,
   roomDayFrom,
   sameDraft,
   shiftSpan,
@@ -237,6 +238,26 @@ describe('タップで選ぶ時間と、下の帯（長さ・ずらし）', () =
     expect(madeFrom(made, [r(720, 780, { mine: true, editable: false })])).toBeNull(); // 変えられない
     expect(madeFrom({ ...made, end: 765 }, [mine])).toBeNull();
     expect(madeFrom({ ...made, roomId: 'b' }, [mine])).toBeNull();
+  });
+});
+
+describe('下の帯から会議室を選び直す', () => {
+  const room = (id: string, access: Room['access'] = 'own'): Room => ({ id, siteId: 's', name: id, description: '', kinds: [], access });
+  const rooms = [room('a'), room('b'), room('c', 'view'), room('d')];
+
+  test('選んだ時間で、会議室ごとに 空き・重複あり（その時間に予約がある）・閲覧のみ を出す（会議室の順のまま）', () => {
+    // a は 12:00〜13:00 に重なる予約、b は 13:00 からで重ならない、d は空き
+    const list = [r(690, 750), r(780, 840, { roomId: 'b' }), r(720, 780, { roomId: 'c' })];
+    expect(roomChoices({ start: 720, end: 780 }, rooms, list).map((x) => [x.room.id, x.state])).toEqual([
+      ['a', 'clash'],
+      ['b', 'free'],
+      ['c', 'view'],
+      ['d', 'free'],
+    ]);
+  });
+
+  test('見るだけの会議室は、予約がなくても 閲覧のみ。予約がなければ、ほかは 空き', () => {
+    expect(roomChoices({ start: 600, end: 660 }, rooms, []).map((x) => x.state)).toEqual(['free', 'free', 'view', 'free']);
   });
 });
 

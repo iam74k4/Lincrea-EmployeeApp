@@ -1,4 +1,4 @@
-// 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間（タップ・長押し・つまみ・下の帯の長さとずらし）・
+// 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間（タップ・長押し・つまみ・下の帯の長さとずらし・会議室の選び直し）・
 // 登録した予約の見つけ方・時間割の上で変えられる予約・見る日・入力の確かめ。
 // 「いま」は日本の時刻で比べる（CoCoToru の予約は日本の時刻。core/clock の japanTime）。today は core/clock の todayString（日本の暦の日）。
 import { isNationalHoliday } from '../attendance/attendanceSchedule';
@@ -167,6 +167,20 @@ export function lengthChoices(span: Span, reservations: readonly Reservation[], 
 export function lengthText(minutes: number): string {
   if (minutes < 60) return `${minutes}分`;
   return minutes % 60 === 0 ? `${minutes / 60}時間` : `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
+}
+
+/** 選んだ時間での会議室の状態: 空き・重複あり（その時間に予約がある）・閲覧のみ（予約の権限がない） */
+export type RoomState = 'free' | 'clash' | 'view';
+
+/**
+ * 下の帯から会議室を選び直すときに並べる、選んだ時間（span）での会議室ごとの状態（rooms の順）。
+ * reservations は、その日の予約（ほかの会議室の分も。予約を変えているときは、変える予約そのものを外したもの）
+ */
+export function roomChoices(span: Span, rooms: readonly Room[], reservations: readonly Reservation[]): { room: Room; state: RoomState }[] {
+  return rooms.map((room) => ({
+    room,
+    state: !isBookable(room) ? 'view' : reservations.some((r) => r.roomId === room.id && overlaps(r, span)) ? 'clash' : 'free',
+  }));
 }
 
 /**

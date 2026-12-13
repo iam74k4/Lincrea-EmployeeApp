@@ -1,5 +1,6 @@
 // 時間割（空き状況・会議室の 1 日）の上でする操作を、2 つの画面で同じにするためにまとめる:
-//   - 時間を選ぶ（DayGrid の枠と、下の帯 SelectionBar）。開いたまま時刻が進み、選んだ時間の始まりが過ぎたら、いまの時刻より後に寄せる
+//   - 時間を選ぶ（DayGrid の枠と、下の帯 SelectionBar）。開いたまま時刻が進み、選んだ時間の始まりが過ぎたら、いまの時刻より後に寄せる。
+//     会議室が 2 つ以上なら、下の帯の会議室を押して、時間はそのままに会議室を選び直せる（RoomPickSheet。予約を変えているときも）
 //   - 下の帯の「予約する」で、予約のシート（QuickBookSheet）。予約したら時間割に出し、下に「予約しました」と「取り消す」
 //   - 予約の箱を押すと、詳細のシート（ReservationSheet）。「取消」で取り消し、「変更」で、その予約を時間割の上で変える:
 //     予約を時間割から外して枠にし（つまみ・下の帯・長押しで動かす。ほかの所をタップすると、長さを保ってそこへ）、下の帯は「〇〇」を変更・「変更する」。
@@ -16,6 +17,7 @@ import { isBookable, keepAhead, movableOnGrid } from '../../rooms/roomRules';
 import { SELECTION_BAR_SPACE, SelectionBar, type GridSelection } from './DayGrid';
 import { bookedOf, DoneToast, QuickBookSheet, type Done, type QuickBookItem } from './QuickBook';
 import { ReservationSheet } from './ReservationSheet';
+import { RoomPickSheet } from './RoomPick';
 import { openEditReservation, openNewReservation, useSheetItem } from './roomParts';
 
 export function useDayActions({
@@ -57,6 +59,7 @@ export function useDayActions({
   const [barHeight, setBarHeight] = useState(SELECTION_BAR_SPACE);
   const quick = useSheetItem<QuickBookItem>();
   const detail = useSheetItem<Reservation>();
+  const roomPick = useSheetItem<GridSelection>();
   /** まだ変え始めていない、開いたときの予約（その日を読めたら null にする） */
   const [toChange, setToChange] = useState(changeId ?? null);
 
@@ -123,6 +126,7 @@ export function useDayActions({
           heading={changing ? `「${changing.title}」を変更` : undefined}
           action={changing ? '変更する' : undefined}
           clearLabel={changing ? '変更をやめる' : undefined}
+          onPickRoom={rooms.length > 1 ? () => roomPick.show(selection) : undefined}
         />
       ) : done ? (
         <DoneToast key={done.key} done={done.done} bottom={bottom} onDone={() => setDone(null)} onChanged={reload} />
@@ -151,6 +155,18 @@ export function useDayActions({
           if (r) openEditReservation(r.id, at);
           else openNewReservation({ ...at, date: d.date });
         }}
+      />
+      <RoomPickSheet
+        item={roomPick.item}
+        open={roomPick.open}
+        rooms={rooms}
+        reservations={shown ?? []}
+        date={date}
+        onPick={(roomId) => {
+          roomPick.close();
+          if (selection) select({ ...selection, roomId });
+        }}
+        onClose={roomPick.close}
       />
       <ReservationSheet
         item={detail.item}

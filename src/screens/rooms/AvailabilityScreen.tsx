@@ -1,5 +1,5 @@
 // 空き状況: 拠点と日を選び、会議室ごとの列に 1 日の予約を並べる（Google カレンダーの日の表示のような時間割。DayGrid）。
-// 空いている所をタップ（か長押し）すると時間を選べ（つまみか下の帯で長さ・時間を変え、枠を長押しして動かせる）、
+// 空いている所をタップ（か長押し）すると時間を選べ（つまみか下の帯で長さ・時間を変え、枠を長押しして別の時間・会議室へ動かせる。下の帯で会議室も選び直せる）、
 // 「予約する」で、画面を移らずに件名を入れて予約するシートを開く（QuickBook。詳細も入れるときは、新規予約の画面へ）。
 // 予約の箱を押すと、詳細のシート（取消・変更。変更は時間割の上で時間を動かす）。操作はみな DayActions（会議室の 1 日と同じ）。
 // 会議室の名前を押すと、その会議室の 1 日。見るだけの会議室（予約の権限がない）は「閲覧のみ」と出し、列を薄く塗る。
@@ -84,7 +84,7 @@ function SiteDay({ sites, rooms, rules, refreshBase }: { sites: RoomSite[]; room
           />
         ) : null}
         <DayBar date={date} rules={rules} onChange={changeDay} />
-        {bookable ? <Text style={[styles.hint, { color: c.textSecondary }]}>{gridHint(actions.selection !== null)}</Text> : null}
+        {bookable ? <Text style={[styles.hint, { color: c.textSecondary }]}>{gridHint(actions.selection !== null, siteRooms.length > 1)}</Text> : null}
       </View>
       <View style={styles.fill}>
         <RoomsLoaded data={pending ? PENDING : actions.reservations} failure={day.failure} loading={day.loading} onRetry={day.reload}>
