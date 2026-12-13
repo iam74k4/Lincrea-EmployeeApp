@@ -3,13 +3,16 @@
 import { Stack } from 'expo-router';
 
 import { Button, Empty, Screen } from '../../components/ui/kit';
+import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { useSession } from '../../session/SessionContext';
 import { canWriteVouchers, loadApply } from '../../vouchers/vouchersSource';
-import { AmountHead, ApplyBody, openJudge, StatusBadge, VouchersLoaded, VouchersNote } from './voucherParts';
+import { AmountHead, ApplyBody, MyPart, openJudge, StatusBadge, VouchersLoaded, VouchersNote } from './voucherParts';
 
 export function ApplyScreen({ id }: { id: string }) {
   const { session } = useSession();
+  // 領収書を出すので、切り替え画面に写さない
+  usePrivacyScreen('vouchers-apply');
   // 見つからなかったときも、読めたことにする（null のままだと、読み込み中と見分けがつかない）
   const one = useServerData(async (signal) => ({ a: await loadApply(session!, id, { signal }) }), [session, id]);
   // 判定から戻ったら、判定した内容で出し直す
@@ -27,6 +30,7 @@ export function ApplyScreen({ id }: { id: string }) {
               <AmountHead label="金券使用額" amount={found.amount}>
                 <StatusBadge status={found.status} />
               </AmountHead>
+              <MyPart a={found} />
               <ApplyBody a={found} />
             </>
           ) : (

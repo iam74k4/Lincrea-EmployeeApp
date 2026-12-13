@@ -51,9 +51,29 @@ describe('割合で分ける', () => {
     expect(splitByWeights(77000, 13, [44, 15])).toEqual([47000, 16000]); // 77000 × 44 / 72 = 47055.5…、77000 × 15 / 72 = 16041.6…
   });
 
-  it('1,000 円に届かない人は 0 円', () => {
-    expect(splitByWeights(1500, 10, [10])).toEqual([0]);
+  it('0 円になる人には、本人の分から 1,000 円を回す（割合の大きい人から）。回せなければ 0 円のまま', () => {
+    expect(splitByWeights(1500, 10, [10])).toEqual([1000]);
     expect(splitByWeights(2500, 10, [10])).toEqual([1000]);
+    expect(splitByWeights(500, 10, [10])).toEqual([0]);
+    // 20 人と本人で 20,000 円: 割合の額は 1 人 952 円 → 切り捨てると全員 0 円。全員に 1,000 円を回し、本人は 0 円
+    expect(splitByWeights(20000, 12, Array(20).fill(12))).toEqual(Array(20).fill(1000));
+    // 2 人に回すだけの分がないときは、割合の大きい人から
+    expect(splitByWeights(1800, 10, [10, 15])).toEqual([0, 1000]);
+  });
+
+  it('本人の分が所有金券を超えるときは、割合の額に比べて少ない人へ 1,000 円ずつ回す', () => {
+    // 9 人と本人で 15,000 円（割合の額は 1 人 1,500 円）: 切り捨てると本人 6,000 円
+    expect(splitByWeights(15000, 12, Array(9).fill(12))).toEqual(Array(9).fill(1000));
+    const amounts = splitByWeights(15000, 12, Array(9).fill(12), 2000);
+    expect(amounts).toEqual([2000, 2000, 2000, 2000, 1000, 1000, 1000, 1000, 1000]);
+    expect(15000 - amounts.reduce((a, b) => a + b, 0)).toBe(2000);
+    // 割合の額に比べて少ない人から: OD2（16）4,507 円 → 4,000 円、AW2（11）1,549 円 → 1,000 円。足りないのは AW2 の 549 円が大きい
+    expect(splitByWeights(10000, 12, [16, 32, 11], 2500)).toEqual([2000, 4000, 2000]);
+    expect(splitByWeights(10000, 12, [16, 32, 11], 0)).toEqual([3000, 5000, 2000]);
+    // 本人の分が 1,000 円未満になったら、それ以上は回さない（所有金券が足りないことは、申請の確かめで知らせる）
+    const rest = splitByWeights(10500, 12, [16, 32, 11], 0);
+    expect(rest).toEqual([3000, 5000, 2000]);
+    expect(10500 - rest.reduce((a, b) => a + b, 0)).toBe(500);
   });
 
   it('配分合計額は、金券使用額を越えない', () => {

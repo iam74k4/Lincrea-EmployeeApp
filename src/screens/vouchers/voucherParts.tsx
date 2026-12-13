@@ -1,8 +1,8 @@
 // 金券の画面で共通に使う部品: 見本の知らせ・サインインが要るときの表示・状態のしるし・履歴と承認の行・金額の見出し・
 // 申請の中身・領収書・社員を選ぶ欄の行・画面を開く道。
 import { router } from 'expo-router';
-import { Children, memo, type ReactNode, useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Children, memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Badge, Button, Loaded, Note, Row, Section } from '../../components/ui/kit';
 import { dateLabel, type Found, type FoundOne } from '../../components/ui/pickers';
@@ -43,6 +43,45 @@ export function foundUnits(units: readonly UnitFound[], typed: boolean): Found<V
     group: typed ? '組織でまとめて選ぶ' : '所属でまとめて選ぶ',
     members: members.map((p) => ({ key: p.id, label: p.name, detail: p.dept, value: p })),
   }));
+}
+
+/**
+ * 一覧の続き（履歴・承認）。下まで送ったら loadNext を呼ぶ。Web 版と同じく、いま出している件数を offset にして読み、
+ * 同じ id は重ねず、0 件が返ったら終わり。first（はじめの 1 回ぶん）が読み直されたら、続きも捨てる。
+ * 続きを読めなかったときは、知らせずに、次に下まで送ったときに読み直す
+ */
+export function useMoreItems<T extends { id: string }>(first: readonly T[] | null, loadMore: (offset: number) => Promise<T[]>) {
+  const [more, setMore] = useState<{ of: readonly T[] | null; items: T[]; done: boolean }>({ of: null, items: [], done: false });
+  const [loading, setLoading] = useState(false);
+  const busy = useRef(false);
+  const current = more.of === first ? more : { of: first, items: [], done: false };
+  const seen = new Set<string>();
+  const items: T[] = [];
+  for (const item of first ? [...first, ...current.items] : []) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    items.push(item);
+  }
+  const offset = items.length;
+  const done = current.done;
+  const loadNext = useCallback(async () => {
+    if (!first || busy.current || done) return;
+    busy.current = true;
+    setLoading(true);
+    try {
+      const got = await loadMore(offset);
+      setMore((m) => {
+        const base = m.of === first ? m : { of: first, items: [], done: false };
+        return { of: first, items: [...base.items, ...got], done: got.length === 0 };
+      });
+    } catch {
+      // 次に下まで送ったときに読み直す
+    } finally {
+      busy.current = false;
+      setLoading(false);
+    }
+  }, [first, loadMore, offset, done]);
+  return { items, loadNext, loadingMore: loading };
 }
 
 export function openApply(id: string) {
@@ -156,11 +195,14 @@ export const HistoryRow = memo(function HistoryRow({ h, first }: { h: VoucherHis
   );
 });
 
-/** 承認する申請の 1 行: 左に申請者と、申請日・利用区分。右に金額（判定済みは状態のしるしも） */
-export const ApprovalRow = memo(function ApprovalRow({ item, first, decided, onOpen }: { item: ApprovalItem; first: boolean; decided: boolean; onOpen: (item: ApprovalItem) => void }) {
+/**
+ * 承認する申請の 1 行: 左に申請者と、申請日・利用区分。右に金額と状態のしるし
+ * （未判定のときは、どの段の判定か〔配分者確認待ち＝被配分者として配分を確かめる、第１承認待ち など〕が分かる）
+ */
+export const ApprovalRow = memo(function ApprovalRow({ item, first, onOpen }: { item: ApprovalItem; first: boolean; onOpen: (item: ApprovalItem) => void }) {
   const c = useColors();
   const detail = `${dateLabel(dayOf(item.createdAt))}・${item.category === '一般' || !item.category ? item.usage : item.category}`;
-  const spoken = [`${item.applicant.name}、${item.applicant.dept}`, detail, `${yen(item.amount)}円`, decided ? item.status : null].filter(Boolean).join('、');
+  const spoken = [`${item.applicant.name}、${item.applicant.dept}`, detail, `${yen(item.amount)}円`, item.status].filter(Boolean).join('、');
   return (
     <RowFrame first={first} onPress={() => onOpen(item)} spoken={spoken}>
       <View style={styles.rowText}>
@@ -172,7 +214,7 @@ export const ApprovalRow = memo(function ApprovalRow({ item, first, decided, onO
       </View>
       <View style={styles.rowEnd}>
         <Text style={[styles.amount, { color: c.text }]}>{`${yen(item.amount)}円`}</Text>
-        {decided ? <StatusBadge status={item.status} /> : null}
+        {item.status ? <StatusBadge status={item.status} /> : null}
       </View>
     </RowFrame>
   );
@@ -190,6 +232,22 @@ export function AmountHead({ label, amount, sign = '', tint, children }: { label
       </View>
       {children ? <View style={styles.headFoot}>{children}</View> : null}
     </View>
+  );
+}
+
+/** 判定の段の名前（被配分者として配分を確かめる段は「配分の確認」） */
+export function stepName(step: string): string {
+  return step === '配分者' ? '配分の確認' : step;
+}
+
+/** 自分の判定（どの段か）と、自分への配分金額。どちらもなければ出さない（申請の詳細と判定の画面） */
+export function MyPart({ a }: { a: VoucherApply }) {
+  if (!a.myStep && a.myShare === null) return null;
+  return (
+    <Section title={a.myStep ? 'あなたの判定' : 'あなたへの配分'} footer={a.myStep === '配分者' ? 'あなたへの配分金額を確認して、判定してください。' : undefined}>
+      {a.myStep ? <Row first label="判定" value={stepName(a.myStep)} /> : null}
+      {a.myShare !== null ? <Row first={!a.myStep} label="配分金額" value={`${yen(a.myShare)}円`} /> : null}
+    </Section>
   );
 }
 
@@ -223,13 +281,14 @@ export function ApplyBody({ a }: { a: VoucherApply }) {
         {a.receipts.length > 0 ? <ReceiptThumbs receipts={a.receipts} onOpen={(i) => openReceipt(a.id, i)} /> : <Row first label="添付はありません" />}
       </Section>
       {a.distributions.length > 0 ? (
-        <Section title="被配分者">
+        <Section title={`被配分者（${a.distributions.length}人）`}>
           {a.distributions.map((d, i) => (
             <Row
               key={`${d.person.id}-${i}`}
               first={i === 0}
               label={d.person.name}
-              detail={d.person.dept}
+              // 先頭は申請者本人の分（L-Connec+ は申請者を被配分者の先頭に入れる）
+              detail={d.person.id !== '' && d.person.id === a.applicant.id ? `${d.person.dept}・本人` : d.person.dept}
               value={`${yen(d.amount)}円`}
               trailing={d.judgment ? <Badge text={d.judgment} tone={judgmentTone(d.judgment)} /> : undefined}
             />
@@ -325,6 +384,39 @@ export function ReceiptPaper({ r }: { r: Extract<Receipt, { kind: 'sample' }> })
   );
 }
 
+/**
+ * 人と金額の 1 行: 左に名前と、部署・等級など（detail）、右に金額の入力（被配分者の配分金額）。
+ * 上の線は引かない（左へ引いて外せる行〔SwipeToDelete〕に入れて、線はそちらが引く）
+ */
+export function PersonAmountRow({ name, detail, value, onChangeText, spoken }: { name: string; detail: string; value: string; onChangeText: (text: string) => void; spoken: string }) {
+  const c = useColors();
+  return (
+    <View style={[styles.row, styles.rowPlainEnd]}>
+      <View style={styles.rowText} accessible accessibilityLabel={[name, detail].filter(Boolean).join('、')}>
+        <Text style={[styles.label, { color: c.text }]} numberOfLines={1}>
+          {name}
+        </Text>
+        {detail ? (
+          <Text style={[styles.detail, { color: c.textSecondary }]} numberOfLines={1}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        keyboardType="number-pad"
+        placeholder="0"
+        maxLength={9}
+        accessibilityLabel={spoken}
+        placeholderTextColor={c.textSecondary}
+        style={[styles.amountInput, { color: c.text }]}
+      />
+      <Text style={[styles.amountUnit, { color: c.textSecondary }]}>円</Text>
+    </View>
+  );
+}
+
 /** 見出しの右に置く、字だけの押し手（「外す」など） */
 export function TextButton({ title, onPress, spoken, destructive }: { title: string; onPress: () => void; spoken?: string; destructive?: boolean }) {
   const c = useColors();
@@ -346,6 +438,9 @@ const styles = StyleSheet.create({
   row: { minHeight: 50, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   // 押せない行は、押せる行の › のぶん右をあけて、金額の右端をそろえる
   rowPlain: { paddingRight: 39 },
+  rowPlainEnd: { gap: 4 },
+  amountInput: { minWidth: 88, fontSize: 17, paddingVertical: 4, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  amountUnit: { fontSize: 17 },
   rowText: { flex: 1, gap: 2 },
   rowEnd: { alignItems: 'flex-end', gap: 4 },
   labelLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },

@@ -241,6 +241,10 @@ export function applyOf(raw: unknown, meId: string): VoucherApply {
     .filter((r) => str(r.approval_type) !== DISTRIBUTOR)
     .map((r) => ({ label: str(r.approval_type), approver: str(r.name) ? person(r) : null, judgment: str(r.judgment), at: minuteOf(r.judgmented_at) || null, comment: str(r.comment) }));
   const mine = judges.filter((r) => str(r.authorizer_bs) === meId);
+  // 自分が判定する番か: Web 版と同じく、判定者のうちの自分（最初の 2 つまで）に「未判定」があるか
+  const pending = mine.slice(0, 2).find((r) => str(r.judgment) === '未判定');
+  const isMine = !!meId && str(d.applicant_bs) === meId;
+  const share = isMine ? undefined : mine.find((r) => str(r.approval_type) === DISTRIBUTOR);
   const people = str(d.people_number);
   const online = str(d.online);
   return {
@@ -248,8 +252,10 @@ export function applyOf(raw: unknown, meId: string): VoucherApply {
     applyNo: str(d.display_apply_id),
     status: str(d.apply_status),
     applicant: { id: str(d.applicant_bs), name: str(d.applicant_name), dept: str(d.applicant_dept) },
-    mine: !!meId && str(d.applicant_bs) === meId,
-    myTurn: mine.slice(0, 2).some((r) => str(r.judgment) === '未判定'),
+    mine: isMine,
+    myTurn: !!pending,
+    myStep: pending ? str(pending.approval_type) || null : null,
+    myShare: share ? num(share.amounts) : null,
     createdAt: minuteOf(d.created_at),
     category: str(d.apply_category),
     usage: str(d.apply_usage_classification),
@@ -328,9 +334,9 @@ export function approvalsOf(raw: unknown): ApprovalItem[] {
   });
 }
 
-/** 判定する申請（decided: 判定済み。新しい順の最初の 1 回ぶん） */
-export async function fetchApprovals(decided: boolean, options: Options = {}): Promise<ApprovalItem[]> {
-  return approvalsOf(await getJson<unknown>('/money-ticket/approval', { offset: 0, status: decided ? 'APPROVAL' : 'UNDECIDED' }, options));
+/** 判定する申請（decided: 判定済み。新しい順。offset から先の 1 回ぶん。Web 版と同じく、offset はいま出している件数） */
+export async function fetchApprovals(decided: boolean, offset = 0, options: Options = {}): Promise<ApprovalItem[]> {
+  return approvalsOf(await getJson<unknown>('/money-ticket/approval', { offset, status: decided ? 'APPROVAL' : 'UNDECIDED' }, options));
 }
 
 // ---- 書き込み ----

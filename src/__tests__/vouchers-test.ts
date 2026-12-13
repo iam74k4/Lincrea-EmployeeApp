@@ -17,6 +17,7 @@ import { searchPeople } from '../vouchers/peopleSearch';
 import {
   amountOf,
   applyProblem,
+  applyProblems,
   asksOnline,
   asksPeople,
   expiresSoon,
@@ -136,6 +137,14 @@ describe('金券をわたす前の確かめ', () => {
 describe('精算申請の前の確かめ', () => {
   it('問題がなければ null', () => {
     expect(applyProblem(applyDraft(), 12500)).toBeNull();
+    expect(applyProblems(applyDraft(), 12500)).toEqual([]);
+    // 問題は、Web 版の確かめの順にすべて返す（画面はまとめて知らせる）
+    expect(applyProblems(applyDraft({ amount: null, usage: '', summary: ' ', receiptTotal: 0 }), 12500)).toEqual([
+      '金券使用額は数値を入力してください。',
+      '利用区分を選択してください。',
+      '摘要は、必須です。',
+      '領収書合計金額は０より大きい値を入力してください。',
+    ]);
   });
 
   it('金券使用額は、0 より大きく、領収書の合計金額以下（Web 版と同じ文）', () => {
@@ -249,7 +258,7 @@ describe('金券の見本（デモ）: 書き込みは見本だけを変える',
   it('判定すると、未判定から判定済みへ移る。二度は判定しない', () => {
     const [first] = demoApprovals(false);
     const count = demoPendingCount();
-    expect(demoApply(first.id)!.myTurn).toBe(true);
+    expect(demoApply(first.id)).toMatchObject({ myTurn: true, myStep: '第１承認' });
     demoJudge(first.id, 'reject', '領収書が読めません');
     expect(demoPendingCount()).toBe(count - 1);
     expect(demoApprovals(true)[0]).toMatchObject({ id: first.id, status: '差し戻し' });

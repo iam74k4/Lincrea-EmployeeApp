@@ -12,8 +12,8 @@ import { useColors } from '../../core/theme';
 import type { VoucherHistory, VoucherLot } from '../../models/vouchers';
 import { useSession } from '../../session/SessionContext';
 import { expiresSoon, totalOf, yen } from '../../vouchers/voucherRules';
-import { canWriteVouchers, loadVoucherHome } from '../../vouchers/vouchersSource';
-import { HistoryRow, Pair, VouchersLoaded, VouchersNote } from './voucherParts';
+import { canWriteVouchers, loadMoreHistory, loadVoucherHome } from '../../vouchers/vouchersSource';
+import { HistoryRow, Pair, useMoreItems, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const keyOf = (h: VoucherHistory) => h.id;
 
@@ -22,10 +22,14 @@ export function VouchersScreen() {
   const home = useServerData((signal) => loadVoucherHome(session!, { signal }), [session]);
   // わたす・申請・判定から戻ったら、残りと履歴を読み直す
   useReloadOnFocus(home.reload);
+  // 履歴は、下まで送ると続きを読む（Web 版と同じ）
+  const more = useMoreItems(home.data?.history ?? null, useCallback((offset: number) => loadMoreHistory(session!, offset), [session]));
   const renderItem = useCallback((h: VoucherHistory, first: boolean) => <HistoryRow h={h} first={first} />, []);
   return (
     <CardList
-      items={home.data?.history ?? []}
+      items={more.items}
+      onEndReached={() => void more.loadNext()}
+      loadingMore={more.loadingMore}
       keyExtractor={keyOf}
       renderItem={renderItem}
       title="履歴"

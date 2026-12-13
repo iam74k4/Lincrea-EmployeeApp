@@ -115,7 +115,22 @@ export async function loadTransfer(session: Session, id: string, direction: Vouc
 /** 自分が判定する申請（decided: 判定済み） */
 export async function loadApprovals(session: Session, decided: boolean, options: Options = {}): Promise<ApprovalItem[]> {
   if (session.demo) return demoApprovals(decided);
-  return signedIn(session, () => fetchApprovals(decided, options));
+  return signedIn(session, () => fetchApprovals(decided, 0, options));
+}
+
+/**
+ * 履歴の続き（offset はいま出している件数。Web 版と同じく、0 件が返ったら終わり）。
+ * 審査用のデモは、はじめの 1 回で全部を出している
+ */
+export async function loadMoreHistory(session: Session, offset: number): Promise<VoucherHistory[]> {
+  if (session.demo) return [];
+  return signedIn(session, () => fetchHistory(offset));
+}
+
+/** 判定する申請の続き（loadMoreHistory と同じ） */
+export async function loadMoreApprovals(session: Session, decided: boolean, offset: number): Promise<ApprovalItem[]> {
+  if (session.demo) return [];
+  return signedIn(session, () => fetchApprovals(decided, offset));
 }
 
 /**
@@ -294,13 +309,23 @@ export async function receiptImageUri(session: Session, receipt: Extract<Receipt
   return signedIn(session, () => receiptUrl(receipt.id));
 }
 
-/** PDF の領収書を、端末の標準のプレビューで見せる（一時的な場所に置いて開く） */
-export async function openReceiptPdf(session: Session, receipt: Extract<Receipt, { kind: 'file' }>): Promise<void> {
-  const url = await receiptImageUri(session, receipt);
-  const res = await serverFetch(url, { credentials: 'omit' }, 60_000);
-  if (!res.ok) throw new Error('領収書を開けませんでした。しばらくしてから再度お試しください。');
-  const file = await saveIncomingBytes(new Uint8Array(await res.arrayBuffer()), receipt.id);
-  await openFile(file, '領収書', 'application/pdf');
+/**
+ * 領収書を、端末の標準のプレビューで見せる（画像は指で拡大でき、PDF もそこで読む）。一時的な場所に置いて開く。
+ * 置くときの名前は決まった名前にする（L-Connec+ の置き場の名前は、サーバーの値なので、端末のファイル名には使わない）
+ */
+export async function openReceiptFile(session: Session, receipt: Extract<Receipt, { kind: 'file' }>): Promise<void> {
+  const mime = receipt.pdf ? 'application/pdf' : /\.png$/i.test(receipt.id) ? 'image/png' : 'image/jpeg';
+  let bytes: Uint8Array;
+  if (receipt.local) {
+    bytes = await readBytes(receipt.local);
+  } else {
+    const url = await receiptImageUri(session, receipt);
+    const res = await serverFetch(url, { credentials: 'omit' }, 60_000);
+    if (!res.ok) throw new Error('領収書を開けませんでした。しばらくしてから再度お試しください。');
+    bytes = new Uint8Array(await res.arrayBuffer());
+  }
+  const file = await saveIncomingBytes(bytes, `領収書.${mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg'}`);
+  await openFile(file, '領収書', mime);
 }
 
 // ---- サインイン ----

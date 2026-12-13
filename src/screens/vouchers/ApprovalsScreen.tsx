@@ -6,8 +6,8 @@ import { CardList, Empty, Segmented } from '../../components/ui/kit';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import type { ApprovalItem } from '../../models/vouchers';
 import { useSession } from '../../session/SessionContext';
-import { canWriteVouchers, loadApprovals } from '../../vouchers/vouchersSource';
-import { ApprovalRow, openApply, openJudge, VouchersLoaded, VouchersNote } from './voucherParts';
+import { canWriteVouchers, loadApprovals, loadMoreApprovals } from '../../vouchers/vouchersSource';
+import { ApprovalRow, openApply, openJudge, useMoreItems, VouchersLoaded, VouchersNote } from './voucherParts';
 
 type Tab = 'pending' | 'decided';
 const TABS = [
@@ -26,10 +26,14 @@ export function ApprovalsScreen() {
   useReloadOnFocus(list.reload);
   const judge = !decided && canWriteVouchers(session!);
   const open = useCallback((item: ApprovalItem) => (judge ? openJudge(item.id) : openApply(item.id)), [judge]);
-  const renderItem = useCallback((item: ApprovalItem, first: boolean) => <ApprovalRow item={item} first={first} decided={decided} onOpen={open} />, [decided, open]);
+  const renderItem = useCallback((item: ApprovalItem, first: boolean) => <ApprovalRow item={item} first={first} onOpen={open} />, [open]);
+  // 下まで送ると続きを読む（Web 版と同じ）
+  const more = useMoreItems(list.data, useCallback((offset: number) => loadMoreApprovals(session!, decided, offset), [session, decided]));
   return (
     <CardList
-      items={list.data ?? []}
+      items={more.items}
+      onEndReached={() => void more.loadNext()}
+      loadingMore={more.loadingMore}
       keyExtractor={keyOf}
       renderItem={renderItem}
       refreshing={list.refreshing}

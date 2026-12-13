@@ -132,13 +132,33 @@ export const SPLIT_UNIT = 1000;
 
 /**
  * 金券使用額を、本人と被配分者の割合で分けた、被配分者それぞれの配分金額（SPLIT_UNIT 未満は切り捨て）。
- * 本人の分は「金券使用額 − 配分合計額」なので、切り捨てた端数は本人が持つ
+ * 本人の分は「金券使用額 − 配分合計額」なので、切り捨てた端数は本人が持つ。ただし、そのままでは申請できない振り分けは直す:
+ * - 0 円になる被配分者には、本人の分から SPLIT_UNIT を回す（割合の大きい人から。0 円の配分は L-Connec+ が受け付けない）
+ * - 本人の分が ownMax（本人の所有金券）を超えるときは、本人の分から SPLIT_UNIT ずつ、割合の額に比べて少ない人へ回す
+ * 金券使用額が少なく、全員に SPLIT_UNIT を回せないときは、0 円の人が残る
  */
-export function splitByWeights(amount: number, ownWeight: number, weights: readonly number[]): number[] {
+export function splitByWeights(amount: number, ownWeight: number, weights: readonly number[], ownMax = Infinity): number[] {
   const total = ownWeight + weights.reduce((sum, w) => sum + w, 0);
   if (total <= 0) return weights.map(() => 0);
   // 割り算は 1 回にする（割り切れるときに、小数の誤差で 1 単位下がらないように）
-  return weights.map((w) => Math.floor((amount * w) / (total * SPLIT_UNIT)) * SPLIT_UNIT);
+  const out = weights.map((w) => Math.floor((amount * w) / (total * SPLIT_UNIT)) * SPLIT_UNIT);
+  let own = amount - out.reduce((sum, a) => sum + a, 0);
+  const heavyFirst = weights.map((_, i) => i).sort((a, b) => weights[b] - weights[a] || a - b);
+  for (const i of heavyFirst) {
+    if (out[i] > 0 || own < SPLIT_UNIT) continue;
+    out[i] = SPLIT_UNIT;
+    own -= SPLIT_UNIT;
+  }
+  while (own > ownMax && own >= SPLIT_UNIT && out.length > 0) {
+    // 割合の額（端数まで）に比べて、いちばん少ない人（同じなら前の人）
+    let at = 0;
+    for (let i = 1; i < out.length; i++) {
+      if (amount * weights[i] - out[i] * total > amount * weights[at] - out[at] * total) at = i;
+    }
+    out[at] += SPLIT_UNIT;
+    own -= SPLIT_UNIT;
+  }
+  return out;
 }
 
 /** 人数を聞くか（Web 版: 一般の、物品購入でないとき） */
@@ -165,32 +185,46 @@ export function needsSoloReason(draft: Pick<ApplyDraft, 'category' | 'usage' | '
 export const MAX_RECEIPTS = 20;
 
 /**
- * 申請の前の確かめ（問題がなければ null）。順と文は Web 版と同じ（Web 版の JS から写した）。
+ * 申請の前の確かめ: 問題の文を、Web 版の確かめの順にすべて（なければ空）。文は Web 版と同じ（Web 版の JS から写した）。
  * 利用区分・使用日・人数を選んでいないときと、自分の金券から使う額（金券使用額 − 配分合計額）が所有金券を超えるときは、
- * Web 版では画面の作りで起きない・L-Connec+ が断るもので、アプリが先に確かめる
+ * Web 版では画面の作りで起きない・L-Connec+ が断るもので、アプリが先に確かめる。
+ * 金額どうしを比べる確かめは、比べる金額が入っているときだけ
  */
+export function applyProblems(draft: ApplyDraft, balance: number): string[] {
+  const out: string[] = [];
+  const check = (failed: boolean, text: string) => {
+    if (failed) out.push(text);
+  };
+  const amount = draft.amount;
+  const receiptTotal = draft.receiptTotal;
+  check(amount === null, '金券使用額は数値を入力してください。');
+  check(amount === 0, '金券使用額は０より大きい値を入力してください。');
+  check(!draft.usage, '利用区分を選択してください。');
+  check(!draft.useDate, '使用日を選択してください。');
+  check(asksPeople(draft) && !draft.people, '人数を選択してください。');
+  check(!draft.summary.trim(), '摘要は、必須です。');
+  check(needsDateReason(draft) && !draft.useDateReason.trim(), '使用日が土日祝日の場合、必須です。');
+  check(draft.useDateReason.length > 100, '理由(使用日)は 100 文字以下で入力してください。');
+  check(needsSoloReason(draft) && !draft.soloReason.trim(), '1人申請時の場合、必須です。');
+  check(draft.soloReason.length > 100, '理由(被配分者数)は 100 文字以下で入力してください。');
+  check(draft.note.length > 500, '備考欄は 500 文字以下で入力してください。');
+  check(receiptTotal === null, '領収書合計金額は数値を入力してください。');
+  check(receiptTotal === 0, '領収書合計金額は０より大きい値を入力してください。');
+  check(draft.receipts.length > MAX_RECEIPTS, '領収書は最大２０枚まで添付できます。');
+  check(draft.approvers.length === 0, '承認者情報を入力してください。');
+  check(draft.distributions.some((d) => d.amount === 0), '配分金額は０より大きい値を入力してください。');
+  if (amount) {
+    check(!!receiptTotal && receiptTotal < amount, '金券使用額は、領収書の合計金額以下にしてください。');
+    const own = amount - distributionTotal(draft);
+    check(own < 0, '配分合計額は、金券使用額以下にしてください。');
+    check(own > balance, '所有金券が足りません。');
+  }
+  return out;
+}
+
+/** 申請の前の確かめの、はじめの 1 つ（問題がなければ null） */
 export function applyProblem(draft: ApplyDraft, balance: number): string | null {
-  if (draft.amount === null) return '金券使用額は数値を入力してください。';
-  if (draft.amount === 0) return '金券使用額は０より大きい値を入力してください。';
-  if (!draft.usage) return '利用区分を選択してください。';
-  if (!draft.useDate) return '使用日を選択してください。';
-  if (asksPeople(draft) && !draft.people) return '人数を選択してください。';
-  if (!draft.summary.trim()) return '摘要は、必須です。';
-  if (needsDateReason(draft) && !draft.useDateReason.trim()) return '使用日が土日祝日の場合、必須です。';
-  if (draft.useDateReason.length > 100) return '理由(使用日)は 100 文字以下で入力してください。';
-  if (needsSoloReason(draft) && !draft.soloReason.trim()) return '1人申請時の場合、必須です。';
-  if (draft.soloReason.length > 100) return '理由(被配分者数)は 100 文字以下で入力してください。';
-  if (draft.note.length > 500) return '備考欄は 500 文字以下で入力してください。';
-  if (draft.receiptTotal === null) return '領収書合計金額は数値を入力してください。';
-  if (draft.receiptTotal === 0) return '領収書合計金額は０より大きい値を入力してください。';
-  if (draft.receipts.length > MAX_RECEIPTS) return '領収書は最大２０枚まで添付できます。';
-  if (draft.approvers.length === 0) return '承認者情報を入力してください。';
-  if (draft.distributions.some((d) => d.amount === 0)) return '配分金額は０より大きい値を入力してください。';
-  if (draft.receiptTotal < draft.amount) return '金券使用額は、領収書の合計金額以下にしてください。';
-  const own = draft.amount - distributionTotal(draft);
-  if (own < 0) return '配分合計額は、金券使用額以下にしてください。';
-  if (own > balance) return '所有金券が足りません。';
-  return null;
+  return applyProblems(draft, balance)[0] ?? null;
 }
 
 /** 第１承認者を足せる人数（Web 版と同じ） */

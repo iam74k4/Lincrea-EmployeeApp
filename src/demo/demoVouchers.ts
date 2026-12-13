@@ -107,7 +107,7 @@ const JUDGMENT: Record<Result, string> = { approved: '承認', waiting: '未判�
 
 const step = (label: string, approver: VoucherPerson | null, result: Result, at: string | null = null, comment = ''): ApprovalStep => ({ label, approver, judgment: JUDGMENT[result], at, comment });
 
-function apply(fields: Omit<VoucherApply, 'id' | 'applyNo' | 'paymentDate' | 'distributions' | 'useDateReason' | 'soloReason' | 'note' | 'online' | 'myTurn'> & Partial<VoucherApply>): VoucherApply {
+function apply(fields: Omit<VoucherApply, 'id' | 'applyNo' | 'paymentDate' | 'distributions' | 'useDateReason' | 'soloReason' | 'note' | 'online' | 'myTurn' | 'myStep' | 'myShare'> & Partial<VoucherApply>): VoucherApply {
   const id = fields.id ?? newId('a');
   return {
     applyNo: `K-12345-${String(10000000 + nextId * 7919).slice(-8)}`,
@@ -119,6 +119,8 @@ function apply(fields: Omit<VoucherApply, 'id' | 'applyNo' | 'paymentDate' | 'di
     // リアル/オンラインは、一般の飲食・差入とレジャーだけ（Web 版と同じ）
     online: fields.category === '一般' && (fields.usage === '飲食・差入' || fields.usage === 'レジャー') ? false : null,
     myTurn: false,
+    myStep: null,
+    myShare: null,
     ...fields,
     id,
   };
@@ -296,7 +298,13 @@ export function demoHistory(): VoucherHistory[] {
 export function demoApply(id: string): VoucherApply | null {
   const s = current();
   const a = s.applies.get(id);
-  return a ? { ...(JSON.parse(JSON.stringify(a)) as VoucherApply), myTurn: s.pending.includes(id) } : null;
+  if (!a) return null;
+  const copy = JSON.parse(JSON.stringify(a)) as VoucherApply;
+  const myTurn = s.pending.includes(id);
+  // 見本の「自分」が判定する段（承認者の段か、被配分者としての配分の確かめ）と、自分への配分金額
+  const step = copy.steps.find((x) => x.approver?.id === DEMO_VOUCHER_ME.id && x.judgment === '未判定');
+  const share = copy.mine ? undefined : copy.distributions.find((x) => x.person.id === DEMO_VOUCHER_ME.id);
+  return { ...copy, myTurn, myStep: myTurn ? (step?.label ?? (share ? '配分者' : null)) : null, myShare: share ? share.amount : null };
 }
 
 export function demoTransfer(id: string): VoucherTransfer | null {

@@ -89,6 +89,10 @@ export type VoucherApply = {
   mine: boolean;
   /** 自分が判定する番か（承認する側で、まだ判定していない） */
   myTurn: boolean;
+  /** 自分が判定する番のときの段（「第１承認」「最終承認」、被配分者として配分を確かめるときは「配分者」）。番でなければ null */
+  myStep: string | null;
+  /** 自分が被配分者のときの、自分への配分金額（自分の申請・被配分者でないときは null） */
+  myShare: number | null;
   createdAt: string;
   /** 申請種別（一般・社内交際費・インセンティブ） */
   category: string;

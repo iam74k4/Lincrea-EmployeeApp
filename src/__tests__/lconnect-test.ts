@@ -406,7 +406,12 @@ describe('返事をアプリの形にする', () => {
       ['第１承認', '未判定', null],
       ['最終承認', '未判定', null],
     ]);
-    expect(applyOf(raw, '000001')).toMatchObject({ mine: true, myTurn: false });
+    expect(applyOf(raw, '000001')).toMatchObject({ mine: true, myTurn: false, myStep: null, myShare: null });
+    // 判定する段と、自分への配分（被配分者のときだけ）
+    expect(a).toMatchObject({ myStep: '第１承認', myShare: null });
+    expect(applyOf(raw, '000002')).toMatchObject({ mine: false, myTurn: false, myStep: null, myShare: 2000 });
+    const confirming = { ...raw, authorizer: raw.authorizer.map((r) => (r.authorizer_bs === '000002' ? { ...r, judgment: '未判定' } : r)) };
+    expect(applyOf(confirming, '000002')).toMatchObject({ myTurn: true, myStep: '配分者', myShare: 2000 });
     expect(applyOf({ ...raw, people_number: '', online: '' }, '').people).toBe('');
     expect(applyOf({ ...raw, online: '' }, '').online).toBeNull();
   });

@@ -178,6 +178,7 @@ class SwipeState {
  * 左へスワイプして消せる行。
  * first はカードの最初の行（上に区切りの線を引かない）。
  * label は読み上げの「削除」のボタンの名前（例「休憩1 を削除」）。enabled が false なら、引けず「削除」も出さない。
+ * title は、そのボタンに見える文字（既定は「削除」。一覧から外すだけの行は「外す」）。
  * keep は、消しても行が残るとき（上の説明）。
  * compact は、低い行（札の上下の余白を小さくする）。
  * lead は、右へ引いたときに左に出す操作（title は見える名前、label は読み上げの名前。例「12/08(火) の新規申請」）。
@@ -186,6 +187,7 @@ export function SwipeToDelete({
   children,
   onDelete,
   label,
+  title = '削除',
   first,
   enabled = true,
   keep = false,
@@ -195,6 +197,7 @@ export function SwipeToDelete({
   children: ReactNode;
   onDelete: () => void;
   label: string;
+  title?: string;
   first?: boolean;
   enabled?: boolean;
   keep?: boolean;
@@ -242,7 +245,7 @@ export function SwipeToDelete({
             accessibilityLabel={label}
             style={({ pressed }) => [styles.button, { backgroundColor: c.dangerFill, opacity: pressed ? 0.7 : 1 }]}
           >
-            <Text style={[styles.buttonText, { color: c.onAccent }]}>削除</Text>
+            <Text style={[styles.buttonText, { color: c.onAccent }]}>{title}</Text>
           </Pressable>
         </View>
       ) : null}

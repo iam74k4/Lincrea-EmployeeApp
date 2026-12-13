@@ -1,4 +1,4 @@
-// 金券をわたす: 相手を選び（何人でも）、相手ごとに、有効期限ごとの金額を入れる。メッセージを添えられる。
+// 金券をわたす: 相手を選び（探すシートで何人でもまとめて）、相手ごとに、有効期限ごとの金額を入れる。メッセージを添えられる。
 // 所有金券の欄に、わたしたあとの残りをすぐに出す。足りなければ、わたさない。
 import { useCallback, useState } from 'react';
 
@@ -37,8 +37,8 @@ function draftOf(entries: readonly Entry[], message: string): TransferDraft {
   return { recipients: entries.map((e) => ({ person: e.person, amounts: e.texts.map((t) => amountOf(t) ?? 0) })), message };
 }
 
-/** 'YYYY-MM-DD' →「12/31」 */
-const shortDate = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
+/** 'YYYY-MM-DD' →「2027/1/31」（年の違う同じ日の期限を見分けられるよう、年も出す） */
+const shortDate = (day: string) => `${day.slice(0, 4)}/${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 
 function GiveForm({ base }: { base: VoucherFormBase }) {
   const { session } = useSession();
@@ -59,10 +59,11 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
     [session, chosen, base.me],
   );
 
-  const add = (person: VoucherPerson) => {
-    const problem = recipientProblem(person, base.me, draft);
+  // 相手は、探すシートでまとめて選ぶ（自分と、もう入っている人は探す欄に出ないが、念のため確かめる）
+  const add = (people: VoucherPerson[]) => {
+    const problem = people.map((person) => recipientProblem(person, base.me, draft)).find(Boolean);
     if (problem) return void notify(INPUT_ERROR, problem);
-    setEntries((list) => [...list, { person, texts: lots.map(() => '') }]);
+    setEntries((list) => [...list, ...people.filter((p) => !list.some((e) => e.person.id === p.id)).map((person) => ({ person, texts: lots.map(() => '') }))]);
   };
   const setText = (who: string, i: number, text: string) =>
     setEntries((list) => list.map((e) => (e.person.id === who ? { ...e, texts: e.texts.map((t, j) => (j === i ? text.replace(/[^\d０-９,]/g, '') : t)) } : e)));
@@ -118,7 +119,7 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
         </Section>
       ))}
       <Section title={entries.length === 0 ? 'わたす相手' : undefined} footer="複数の相手に一度にわたせます。相手ごとに、有効期限ごとの金額を入力してください。">
-        <SearchField first label={entries.length === 0 ? '相手を選択' : '相手を追加'} value="" search={search} onPick={add} hint={PEOPLE_HINT} />
+        <SearchField first label={entries.length === 0 ? '相手を選択' : '相手を追加'} value="" search={search} onPickMany={add} hint={PEOPLE_HINT} />
       </Section>
       <Section title="メッセージ">
         <TextArea label="メッセージ" value={message} onChangeText={setMessage} placeholder="任意（相手に表示されます）" maxLength={200} />

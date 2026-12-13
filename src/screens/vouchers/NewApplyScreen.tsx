@@ -10,6 +10,8 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { Button, Field, Row, Screen, Section, Segmented, SwitchRow, TextArea } from '../../components/ui/kit';
 import { DateField, SearchField, SelectField } from '../../components/ui/pickers';
+import { SwipeGroup, SwipeToDelete, useSwipeGroup } from '../../components/ui/swipe';
+import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { choose, confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -21,7 +23,7 @@ import { pickPhoto } from '../../platform/photos';
 import { useSession } from '../../session/SessionContext';
 import {
   amountOf,
-  applyProblem,
+  applyProblems,
   approverProblem,
   asksOnline,
   asksPeople,
@@ -51,7 +53,7 @@ import {
   usesSampleVouchers,
   type VoucherFormBase,
 } from '../../vouchers/vouchersSource';
-import { DISTRIBUTEE_HINT, foundPeople, foundUnits, PEOPLE_HINT, ReceiptThumbs, TextButton, VouchersLoaded, VouchersNote } from './voucherParts';
+import { DISTRIBUTEE_HINT, foundPeople, foundUnits, PEOPLE_HINT, PersonAmountRow, ReceiptThumbs, TextButton, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const TITLE = '金券精算申請';
 const INPUT_ERROR = '入力項目エラー';
@@ -90,24 +92,38 @@ type Distributee = { person: VoucherPerson; text: string };
 
 /**
  * 等級で自動で振り分けた配分金額の字（被配分者の社員番号 → 字）。本人か被配分者の等級を読み終えていなければ null。
- * 金券使用額がなければ空の字
+ * 金券使用額がなければ空の字。本人の分は、本人の所有金券（balance）を超えないようにする（splitByWeights）
  */
-function autoTextsOf(f: Form, me: VoucherPerson, ranks: ReadonlyMap<string, VoucherRank | null>): Map<string, string> | null {
+function autoTextsOf(f: Form, me: VoucherPerson, ranks: ReadonlyMap<string, VoucherRank | null>, balance: number): Map<string, string> | null {
   const ids = f.distributions.map((d) => d.person.id);
   if (![me.id, ...ids].every((id) => ranks.has(id))) return null;
   const amount = amountOf(f.amountText) ?? 0;
   if (amount <= 0) return new Map(ids.map((id) => [id, '']));
-  const amounts = splitByWeights(amount, rankWeight(ranks.get(me.id)), ids.map((id) => rankWeight(ranks.get(id))));
+  const amounts = splitByWeights(amount, rankWeight(ranks.get(me.id)), ids.map((id) => rankWeight(ranks.get(id))), balance);
   return new Map(ids.map((id, i) => [id, String(amounts[i])]));
 }
 
-/** 被配分者の欄の下の文: 配分合計額と本人の分、本人の等級、自動振り分けのこと */
-function distributionFooter(o: { distributed: number; own: number; myRank: string | undefined; count: number; autoOn: boolean; rankFailed: boolean }): string {
+/** 被配分者の欄の下の文: 配分合計額と本人の分、本人の等級、自動振り分けのこと、外し方 */
+function distributionFooter(o: {
+  distributed: number;
+  own: number;
+  myRank: string | undefined;
+  count: number;
+  autoOn: boolean;
+  rankFailed: boolean;
+  ranksLoading: boolean;
+  zero: boolean;
+}): string {
   const lines = [`配分合計額 ${yen(o.distributed)}円　申請金額 − 配分合計額 ${yen(o.own)}円`];
   if (o.count === 0) return lines[0];
   if (o.myRank) lines.push(`本人の等級 ${o.myRank}`);
   if (o.rankFailed) lines.push('等級を読み込めなかったため、自動で振り分けられません。配分金額を入力してください。');
-  else if (o.autoOn) lines.push(`等級の割合で自動で振り分けます（${yen(SPLIT_UNIT)}円未満は本人の分）。配分金額を直すと、自動振り分けは止まります。`);
+  else if (o.ranksLoading) lines.push('等級を読み込んでいます。');
+  else if (o.autoOn) {
+    lines.push(`等級の割合で自動で振り分けます（${yen(SPLIT_UNIT)}円未満は本人の分）。配分金額を直すと、自動振り分けは止まります。`);
+    if (o.zero) lines.push(`金券使用額が少ないため、配分金額が 0 円の被配分者がいます（1 人 ${yen(SPLIT_UNIT)}円以上）。`);
+  }
+  lines.push('被配分者は、左へスワイプすると外せます。');
   return lines.join('\n');
 }
 
@@ -127,6 +143,9 @@ function draftOf(f: Form): ApplyDraft {
 function ApplyForm({ base }: { base: VoucherFormBase }) {
   const { session } = useSession();
   const c = useColors();
+  // 同僚の等級（給与の等級の表から読む）と領収書を出すので、給与明細と同じく、切り替え画面に写さない
+  usePrivacyScreen('vouchers-new');
+  const swipe = useSwipeGroup();
   const today = todayString();
   const [form, setForm] = useState<Form>(() => ({
     category: '一般',
@@ -197,11 +216,14 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   // 配分金額を手で直すと、自動振り分けを止める（そのとき出ていた金額から直せる）
   const [auto, setAuto] = useState(true);
   const autoOn = auto && !rankFailed;
-  const autoTexts = autoOn ? autoTextsOf(form, base.me, ranks) : null;
+  const balance = totalOf(base.lots);
+  const autoTexts = autoOn ? autoTextsOf(form, base.me, ranks, balance) : null;
+  // 等級を読み終えるまでは振り分けられない（配分金額が空のまま申請しないよう、「申請する」を押せなくする）
+  const ranksLoading = autoOn && form.distributions.length > 0 && autoTexts === null;
+  const zero = autoTexts !== null && [...autoTexts.values()].some((t) => t === '0');
   /** 出す配分金額の字: 自動なら振り分けた金額（等級を読んでいるあいだは空）、手なら打った字 */
   const shownText = (d: Distributee) => (autoOn ? (autoTexts?.get(d.person.id) ?? '') : d.text);
   const draft = draftOf(autoOn ? { ...form, distributions: form.distributions.map((d) => ({ ...d, text: shownText(d) })) } : form);
-  const balance = totalOf(base.lots);
   const distributed = distributionTotal(draft);
   const own = (draft.amount ?? 0) - distributed;
   // 被配分者は、人のほかに、組織（本部・ブロック・チーム）でもまとめて選べる。組織を読めないときは、人だけ
@@ -229,6 +251,12 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
       const added = people.filter((p) => p.id !== base.me.id && !have.has(p.id));
       return { ...f, distributions: [...f.distributions, ...added.map((person) => ({ person, text: '' }))] };
     });
+
+  const removeDistributee = (who: string) => setForm((f) => ({ ...f, distributions: f.distributions.filter((d) => d.person.id !== who) }));
+  const removeAllDistributees = async () => {
+    if (!(await confirm('被配分者', `被配分者（${form.distributions.length}人）をすべて外しますか？`, 'すべて外す', true))) return;
+    setForm((f) => ({ ...f, distributions: [] }));
+  };
 
   const setDistribution = (who: string, text: string) => {
     // 自動で振り分けた金額を直したら、自動を止める。ほかの人は、出ていた金額のまま
@@ -285,8 +313,9 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   };
 
   const submit = async () => {
-    const problem = applyProblem(draft, balance);
-    if (problem) return notify(INPUT_ERROR, problem);
+    // 問題は、まとめて知らせる（1 つずつ直しては押し直さなくてよいように）
+    const problems = applyProblems(draft, balance);
+    if (problems.length > 0) return notify(INPUT_ERROR, problems.length === 1 ? problems[0] : problems.map((p) => `・${p}`).join('\n'));
     const what = [
       `${form.category}・${form.usage}`,
       form.summary.trim(),
@@ -320,7 +349,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   const removeApprover = (at: number) => set({ approvers: form.approvers.filter((_, i) => i !== at) });
 
   return (
-    <Screen footer={<Button title="申請する" onPress={guard(submit)} busy={busy} />}>
+    <Screen footer={<Button title="申請する" onPress={guard(submit)} busy={busy} disabled={ranksLoading} />} onTouchStart={swipe.onTouchStart}>
       <VouchersNote />
       <Section title="申請種別">
         <Segmented items={CATEGORIES} value={form.category} onChange={(category: ApplyCategory) => set({ category, usage: USAGES_OF[category].includes(form.usage) ? form.usage : '' })} />
@@ -384,18 +413,35 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
         />
         <Field label="領収書合計金額" value={form.receiptTotalText} onChangeText={(t) => set({ receiptTotalText: digitsOnly(t) })} keyboardType="number-pad" placeholder="0" unit="円" maxLength={9} />
       </Section>
-      {form.distributions.map((d, n) => (
-        <Section
-          key={d.person.id}
-          title={`被配分者 ${n + 1}`}
-          trailing={<TextButton title="外す" destructive spoken={`${d.person.name}さんを、被配分者から外す`} onPress={() => set({ distributions: form.distributions.filter((x) => x.person.id !== d.person.id) })} />}
-        >
-          <Row first label={d.person.name} detail={d.person.dept} value={ranks.get(d.person.id)?.label} />
-          <Field label="配分金額" value={shownText(d)} onChangeText={(t) => setDistribution(d.person.id, t)} keyboardType="number-pad" placeholder="0" unit="円" maxLength={9} />
-        </Section>
-      ))}
-      <Section footer={distributionFooter({ distributed, own, myRank, count: form.distributions.length, autoOn, rankFailed: auto && rankFailed })}>
-        <SearchField first label="被配分者" value="" placeholder="追加" search={search} onPickMany={addDistributors} hint={DISTRIBUTEE_HINT} />
+      <Section
+        title={form.distributions.length > 0 ? `被配分者（${form.distributions.length}人）` : undefined}
+        trailing={
+          form.distributions.length > 1 ? <TextButton title="すべて外す" destructive spoken="被配分者をすべて外す" onPress={() => void removeAllDistributees()} /> : undefined
+        }
+        footer={distributionFooter({ distributed, own, myRank, count: form.distributions.length, autoOn, rankFailed: auto && rankFailed, ranksLoading, zero })}
+      >
+        <SwipeGroup group={swipe.group}>
+          {form.distributions.map((d, n) => (
+            <SwipeToDelete key={d.person.id} first={n === 0} title="外す" label={`${d.person.name}さんを被配分者から外す`} onDelete={() => removeDistributee(d.person.id)}>
+              <PersonAmountRow
+                name={d.person.name}
+                detail={[d.person.dept, ranks.get(d.person.id)?.label].filter(Boolean).join('・')}
+                value={shownText(d)}
+                onChangeText={(t) => setDistribution(d.person.id, t)}
+                spoken={`${d.person.name}さんの配分金額`}
+              />
+            </SwipeToDelete>
+          ))}
+        </SwipeGroup>
+        <SearchField
+          first={form.distributions.length === 0}
+          label="被配分者"
+          value=""
+          placeholder="追加"
+          search={search}
+          onPickMany={addDistributors}
+          hint={DISTRIBUTEE_HINT}
+        />
         {form.distributions.length > 0 ? <SwitchRow label="等級で自動振り分け" value={autoOn} onValueChange={switchAuto} /> : null}
       </Section>
       {form.approvers.map((a, i) => (
