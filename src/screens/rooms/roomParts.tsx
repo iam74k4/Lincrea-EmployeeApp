@@ -1,17 +1,17 @@
-// 会議室予約の画面で共通に使う部品: 日を送る帯・1 日の時間の帯・見本の知らせ・予約の画面を開く道・読み込みの表示・見出しの下から始める枠。
+// 会議室予約の画面で共通に使う部品: 日を送る帯・1 日の時間の帯・見本の知らせ・予約の画面を開く道・取消の確かめの文・シートに出すもの・読み込みの表示・見出しの下から始める枠。
 import { router } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { Button, Loaded, Note } from '../../components/ui/kit';
-import { Calendar, Sheet } from '../../components/ui/pickers';
+import { Calendar, dateLabel, Sheet } from '../../components/ui/pickers';
 import { useServerData, type LoadFailure } from '../../components/ui/useServerData';
 import { addDays, dateOf } from '../../core/calendar';
 import { useColors } from '../../core/theme';
 import type { Reservation, RoomRules } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
-import { isRoomDay, roomDayFrom } from '../../rooms/roomRules';
+import { isRoomDay, rangeText, roomDayFrom } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { loadRoomsBase, ROOMS_SIGN_IN_NEEDED, usesSampleRooms } from '../../rooms/roomsSource';
 import { useSession } from '../../session/SessionContext';
@@ -67,17 +67,41 @@ export function useRoomsBase() {
   return useServerData((signal) => loadRoomsBase(session!, { signal }), [session]);
 }
 
-/** 新規予約の画面を、時間割で選んだ会議室・日・時刻を入れて開く */
-export function openNewReservation(at: { roomId: string; date: string; start: number; end: number }) {
-  router.push({ pathname: '/rooms/new', params: { roomId: at.roomId, date: at.date, start: String(at.start), end: String(at.end) } });
+/** 新規予約の画面を、時間割で選んだ会議室・日・時刻（と、予約のシートで入れた件名・種別）を入れて開く */
+export function openNewReservation(at: { roomId: string; date: string; start: number; end: number; title?: string; kindId?: string }) {
+  const more = { ...(at.title ? { title: at.title } : {}), ...(at.kindId ? { kindId: at.kindId } : {}) };
+  router.push({ pathname: '/rooms/new', params: { roomId: at.roomId, date: at.date, start: String(at.start), end: String(at.end), ...more } });
 }
 
-export function openReservation(id: string) {
-  router.push({ pathname: '/rooms/reservation', params: { id } });
+/** 予約の変更の画面を開く（時間割の上で変えていた会議室・時刻と、シートで入れた件名・種別を入れておける） */
+export function openEditReservation(id: string, at?: { roomId: string; start: number; end: number; title?: string; kindId?: string }) {
+  const more = at
+    ? { roomId: at.roomId, start: String(at.start), end: String(at.end), ...(at.title ? { title: at.title } : {}), ...(at.kindId ? { kindId: at.kindId } : {}) }
+    : {};
+  router.push({ pathname: '/rooms/edit', params: { id, ...more } });
 }
 
-export function openRoomDay(roomId: string, date: string) {
-  router.push({ pathname: '/rooms/room', params: { roomId, date } });
+/**
+ * 下からのシートに出すもの。閉じていくあいだも中身を残し（先に中身が消えて、空のシートが閉じていかないように）、
+ * 開くたびに round を数える（シートの中身の key にして、入力を始めからにする）
+ */
+export function useSheetItem<T>() {
+  const [state, setState] = useState<{ item: T | null; open: boolean; round: number }>({ item: null, open: false, round: 0 });
+  const show = useCallback((item: T) => setState((s) => ({ item, open: true, round: s.round + 1 })), []);
+  const close = useCallback(() => setState((s) => ({ ...s, open: false })), []);
+  return { ...state, show, close };
+}
+
+/** 予約を取り消す前に聞く文（place は「品川 会議室-1」など） */
+export function cancelQuestion(r: Reservation, place: string): string {
+  const what = [place, `${dateLabel(r.date)} ${rangeText(r.start, r.end)}`, r.title].filter(Boolean).join('\n');
+  const notes = ['取り消した予約は元に戻せません。', r.repeating ? '繰り返し予約のうち、この予約のみ取り消します。' : null].filter(Boolean).join('\n');
+  return `以下の予約を取り消します。よろしいですか？\n\n${what}\n\n${notes}`;
+}
+
+/** 会議室の 1 日を開く。changeId を渡すと、その予約を時間割の上で変える途中から始める（予約一覧の「変更」） */
+export function openRoomDay(roomId: string, date: string, changeId?: string) {
+  router.push({ pathname: '/rooms/room', params: { roomId, date, ...(changeId ? { change: changeId } : {}) } });
 }
 
 /** 画面の上の知らせ: 見本のデータを出しているとき（審査用のデモ） */

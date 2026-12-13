@@ -13,6 +13,7 @@ const GLYPHS = {
   share: { ios: 'square.and.arrow.up', android: 'share' },
   'sign-out': { ios: 'rectangle.portrait.and.arrow.right', android: 'logout' },
   back: { ios: 'chevron.backward', android: 'arrow_back' },
+  'chevron-backward': { ios: 'chevron.left', android: 'chevron_left' },
   'chevron-forward': { ios: 'chevron.right', android: 'chevron_right' },
   'chevron-down': { ios: 'chevron.down', android: 'expand_more' },
   check: { ios: 'checkmark', android: 'check' },

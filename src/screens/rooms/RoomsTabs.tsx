@@ -1,6 +1,6 @@
 // 会議室予約の下のタブ: 空き状況・予約一覧（自分の予約）。タブは勤怠と同じ、画面の下に浮かせた板（src/components/ui/tabBar.tsx）。
 // どのタブを開いているかは呼ぶ側（ルートの tab）が持つ。一度開いたタブは消さずに隠す（戻ったときに、拠点・日・スクロールがそのまま）。
-// 新規予約は、空き状況の時間割で空いている時間を長押しして始める（右上の＋は置かない）。
+// 新規予約は、空き状況の時間割で空いている時間をタップして始める（右上の＋は置かない）。
 import { Stack } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';

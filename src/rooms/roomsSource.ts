@@ -38,6 +38,7 @@ import {
   forgetRoomsBase,
   updateRoomReservation,
 } from '../server/cocotoru/rooms';
+import { forgetRecentTitles } from './recentTitles';
 import { byTime } from './roomRules';
 import { clearCookies } from '../platform/cookies';
 import { requestRoomsSignIn, roomsSignInSettled, settleRoomsSignIn } from './roomsSignIn';
@@ -307,7 +308,7 @@ export async function confirmRoomsSignIn(session: Session, userId: string): Prom
 
 /**
  * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた拠点・会議室を忘れ、出していたシートを閉じる。
- * 使う人がログアウトしたときは、CoCoToru からもログアウトし（SSO の印も消え、次は Microsoft でサインインし直す）、
+ * 使う人がログアウトしたときは、最近使った件名を消し、CoCoToru からもログアウトし（SSO の印も消え、次は Microsoft でサインインし直す）、
  * 端末のクッキーもすべて消す（EZCraft のログインのクッキーも。前の人の Microsoft のサインインを端末に残さない）。
  * 先に「ログアウト待ち」と覚えてから送るので、ログアウトもクッキーを消すこともできなければ、次にだれかが読む前にもう一度ログアウトする
  */
@@ -316,6 +317,7 @@ export function forgetRooms(options: { byUser: boolean }): void {
   settleRoomsSignIn('cancel');
   checkedOwner = null;
   if (!options.byUser) return;
+  void forgetRecentTitles(); // 最近使った件名も、端末に残さない
   const run = (async () => {
     const account = await loadAccount();
     if (account) {
