@@ -13,6 +13,7 @@ import { japanInstant, japanTime, todayString } from '../core/clock';
 import type { Reservation, ReservationDraft, Room } from '../models/rooms';
 import {
   canBookOn,
+  changeableOnDay,
   closedDaysText,
   conflictsOf,
   draftOf,
@@ -257,6 +258,23 @@ describe('予約を時間割の上で変える', () => {
     expect(movableOnGrid(mine(0, 600), rules, null)).toBe(false); // 前の日からの予約（0 時から）
     expect(movableOnGrid(mine(1200, 1440), rules, null)).toBe(false); // 次の日へ続く予約（24 時まで）
     expect(movableOnGrid(mine(600, 660, { hidden: true }), rules, null)).toBe(false);
+  });
+
+  test('予約一覧の「変更」で、会議室の 1 日を開いて動かせるのは、予約できる会議室の、見る日の、まだ始まっていない予約', () => {
+    const room = DEMO_ROOMS.find((x) => x.access !== 'view')!;
+    const viewOnly = DEMO_ROOMS.find((x) => x.access === 'view')!;
+    const mine = (date: string, start: number, end: number, roomId = room.id) => r(start, end, { roomId, date, mine: true, editable: true });
+    const today = '2026-12-14'; // 月
+    const nine = jst(2026, 12, 14, 9, 50);
+    expect(changeableOnDay(mine('2026-12-15', 600, 660), room, rules, today, nine)).toBe(true);
+    expect(changeableOnDay(mine(today, 600, 660), room, rules, today, nine)).toBe(true); // 10:00 から（いまは 9:50）
+    expect(changeableOnDay(mine(today, 600, 660), room, rules, today, jst(2026, 12, 14, 10, 10))).toBe(false); // 使用中
+    expect(changeableOnDay(mine('2026-12-11', 600, 660), room, rules, today, nine)).toBe(false); // 過ぎた日
+    expect(changeableOnDay(mine('2026-12-19', 600, 660), room, rules, today, nine)).toBe(false); // 土曜（時間割に出さない日）
+    expect(changeableOnDay(mine(addDays(today, rules.maxDays + 1), 600, 660), room, rules, today, nine)).toBe(false); // 予約できる期間より先
+    expect(changeableOnDay(mine('2026-12-15', 605, 660), room, rules, today, nine)).toBe(false); // 15 分刻みでない
+    expect(changeableOnDay(mine('2026-12-15', 600, 660, viewOnly.id), viewOnly, rules, today, nine)).toBe(false); // 見るだけの会議室
+    expect(changeableOnDay(mine('2026-12-15', 600, 660), undefined, rules, today, nine)).toBe(false); // 会議室が見つからない
   });
 
   test('予約を入力の形にし、何も変えていないかを比べる', () => {

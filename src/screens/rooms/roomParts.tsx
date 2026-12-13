@@ -73,10 +73,6 @@ export function openNewReservation(at: { roomId: string; date: string; start: nu
   router.push({ pathname: '/rooms/new', params: { roomId: at.roomId, date: at.date, start: String(at.start), end: String(at.end), ...more } });
 }
 
-export function openReservation(id: string) {
-  router.push({ pathname: '/rooms/reservation', params: { id } });
-}
-
 /** 予約の変更の画面を開く（時間割の上で変えていた会議室・時刻と、シートで入れた件名・種別を入れておける） */
 export function openEditReservation(id: string, at?: { roomId: string; start: number; end: number; title?: string; kindId?: string }) {
   const more = at
@@ -96,15 +92,16 @@ export function useSheetItem<T>() {
   return { ...state, show, close };
 }
 
-/** 予約を取り消す前に聞く文（place は「品川 会議室-1」など。予約の詳細の画面・シートで同じ文） */
+/** 予約を取り消す前に聞く文（place は「品川 会議室-1」など） */
 export function cancelQuestion(r: Reservation, place: string): string {
   const what = [place, `${dateLabel(r.date)} ${rangeText(r.start, r.end)}`, r.title].filter(Boolean).join('\n');
   const notes = ['取り消した予約は元に戻せません。', r.repeating ? '繰り返し予約のうち、この予約のみ取り消します。' : null].filter(Boolean).join('\n');
   return `以下の予約を取り消します。よろしいですか？\n\n${what}\n\n${notes}`;
 }
 
-export function openRoomDay(roomId: string, date: string) {
-  router.push({ pathname: '/rooms/room', params: { roomId, date } });
+/** 会議室の 1 日を開く。changeId を渡すと、その予約を時間割の上で変える途中から始める（予約一覧の「変更」） */
+export function openRoomDay(roomId: string, date: string, changeId?: string) {
+  router.push({ pathname: '/rooms/room', params: { roomId, date, ...(changeId ? { change: changeId } : {}) } });
 }
 
 /** 画面の上の知らせ: 見本のデータを出しているとき（審査用のデモ） */

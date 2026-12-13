@@ -2,6 +2,7 @@
 // 空いている所をタップ（か長押し）すると時間を選べ、「予約する」で、画面を移らずに件名を入れて予約するシートを開く（空き状況と同じ。DayActions）。
 // 見るだけの会議室（予約の権限がない）は、予約の入口を出さず、長押ししても時間を選べない（CoCoToru の Web 版と同じ）。
 // 日を変えても時間割は残し、見ていた位置のまま読み込む。開いたままでも、分が替わるたびに、いまの時刻を進める。
+// change（予約一覧の「変更」から）: その予約を、時間割の上で変える途中から始める（DayActions の changeId）。
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -22,12 +23,12 @@ import { useSession } from '../../session/SessionContext';
 /** 日を変えて読み込んでいるあいだに、時間割へ渡す空の予約（時間割は残し、読み込み中を出す） */
 const PENDING: Reservation[] = [];
 
-export function RoomDayScreen({ roomId, date: initialDate }: { roomId: string; date?: string }) {
+export function RoomDayScreen({ roomId, date: initialDate, change }: { roomId: string; date?: string; change?: string }) {
   const base = useRoomsBase();
   const room = base.data?.rooms.find((r) => r.id === roomId);
   if (base.data && room) {
     const site = base.data.sites.find((s) => s.id === room.siteId);
-    return <RoomDay room={room} siteName={site?.name ?? ''} rules={base.data.rules} initialDate={initialDate} />;
+    return <RoomDay room={room} siteName={site?.name ?? ''} rules={base.data.rules} initialDate={initialDate} change={change} />;
   }
   return (
     <Screen refreshing={base.refreshing} onRefresh={base.refresh}>
@@ -38,7 +39,7 @@ export function RoomDayScreen({ roomId, date: initialDate }: { roomId: string; d
   );
 }
 
-function RoomDay({ room, siteName, rules, initialDate }: { room: Room; siteName: string; rules: RoomRules; initialDate?: string }) {
+function RoomDay({ room, siteName, rules, initialDate, change }: { room: Room; siteName: string; rules: RoomRules; initialDate?: string; change?: string }) {
   const c = useColors();
   const { session } = useSession();
   const clock = useMinuteClock();
@@ -56,7 +57,18 @@ function RoomDay({ room, siteName, rules, initialDate }: { room: Room; siteName:
   const viewOnly = !isBookable(room);
   const bookable = !viewOnly && canBookOn(date, today, now, rules);
   const pending = day.data === null && day.failure === null;
-  const actions = useDayActions({ rooms: [room], siteName, date, rules, now, bookable, reservations: day.data, reload: day.reload, bottom: insets.bottom });
+  const actions = useDayActions({
+    rooms: [room],
+    siteName,
+    date,
+    rules,
+    now,
+    bookable,
+    reservations: day.data,
+    reload: day.reload,
+    bottom: insets.bottom,
+    changeId: change,
+  });
 
   return (
     <View onLayout={below.onLayout} style={[styles.fill, { backgroundColor: c.background, paddingTop: below.paddingTop }]}>

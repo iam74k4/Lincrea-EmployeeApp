@@ -5,6 +5,8 @@
 //     予約を時間割から外して枠にし（つまみ・下の帯・長押しで動かす。ほかの所をタップすると、長さを保ってそこへ）、下の帯は「〇〇」を変更・「変更する」。
 //     「変更する」で、件名・種別を直せる変更のシート。変えたら、下に「予約を変更しました」と「元に戻す」。
 //     時間割の上で変えられない予約（使用中・15 分刻みでない・予約できる時間の外 など: movableOnGrid）は、予約の変更の画面を開く
+//   - changeId（予約一覧の「変更」から会議室の 1 日を開いたとき）: その日を読めたら一度だけ、その予約を時間割の上で変え始める
+//     （そのあいだに使用中になった など、時間割の上で変えられなければ詳細のシート。見つからなければ何もしない）
 // 画面は、返す reservations（変えている予約を外したもの）と grid を DayGrid に渡し、overlay を時間割の上（画面の終わり）に置く。
 // 日・拠点を変えたら clear（選んだ時間も、変えている途中も消す）。
 import { useMemo, useState, type ReactNode } from 'react';
@@ -26,6 +28,7 @@ export function useDayActions({
   reservations,
   reload,
   bottom,
+  changeId,
 }: {
   /** 時間割に並べる会議室 */
   rooms: readonly Room[];
@@ -43,6 +46,8 @@ export function useDayActions({
   reload: () => void;
   /** 画面の下からの高さ（下のタブ・ホームバーの分） */
   bottom: number;
+  /** 開いたときに変え始める予約（予約一覧の「変更」から） */
+  changeId?: string;
 }) {
   const [chosen, setChosen] = useState<GridSelection | null>(null);
   /** 時間割の上で変えている予約 */
@@ -52,6 +57,8 @@ export function useDayActions({
   const [barHeight, setBarHeight] = useState(SELECTION_BAR_SPACE);
   const quick = useSheetItem<QuickBookItem>();
   const detail = useSheetItem<Reservation>();
+  /** まだ変え始めていない、開いたときの予約（その日を読めたら null にする） */
+  const [toChange, setToChange] = useState(changeId ?? null);
 
   const kept = chosen && bookable ? keepAhead(chosen, rules, now) : null;
   const selection = chosen && kept ? { ...chosen, ...kept } : null;
@@ -74,15 +81,29 @@ export function useDayActions({
     detail.show(r);
   };
 
+  const movable = (r: Reservation) => {
+    const room = rooms.find((x) => x.id === r.roomId);
+    return bookable && room !== undefined && isBookable(room) && movableOnGrid(r, rules, now);
+  };
+  /** 予約を時間割から外して枠にする */
+  const startChange = (r: Reservation) => {
+    setEditing(r);
+    setChosen({ roomId: r.roomId, start: r.start, end: r.end });
+    setDone(null);
+  };
   /** 詳細のシートの「変更」（シートを閉じ終えてから）: 時間割の上で変えるか、予約の変更の画面を開く */
   const change = (r: Reservation) => {
-    const room = rooms.find((x) => x.id === r.roomId);
-    if (bookable && room && isBookable(room) && movableOnGrid(r, rules, now)) {
-      setEditing(r);
-      setChosen({ roomId: r.roomId, start: r.start, end: r.end });
-      setDone(null);
-    } else openEditReservation(r.id);
+    if (movable(r)) startChange(r);
+    else openEditReservation(r.id);
   };
+
+  // 開いたときの予約: その日を読めたら一度だけ（描くあいだに決める。この画面の状態だけを変え、画面は移らない）
+  if (toChange !== null && reservations) {
+    setToChange(null);
+    const r = reservations.find((x) => x.id === toChange);
+    if (r && movable(r)) startChange(r);
+    else if (r) detail.show(r);
+  }
 
   const overlay: ReactNode = (
     <>

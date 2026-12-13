@@ -88,7 +88,7 @@ LINCREA は TestFlight で配る。develop にプルリクエストをマージ�
 - デモで見られるもの: マイアプリの一覧と「よく使う」、勤怠 TiMS（勤務表・1日の登録・勤務表申請・各種申請と取り下げ・承認待ち）、
   給与・賞与明細（デモでは明細のパスワードを聞かない）、住民税の通知書、健康診断（予約・受診・配偶者の受診）、資格取得者の検索、
   Walk the Talk（歩数入力を開くと、ヘルスケアの歩数が今日までの欄に入る。目標歩数・ランキング）、
-  会議室予約（空き状況の時間割・空いている所のタップで時間を選び、その場のシートで予約・取り消す・予約の箱を押して詳細のシート・時間割の上での変更と元に戻す・取消・予約一覧。CoCoToru にはつながず、サインインのシートも出ない）
+  会議室予約（空き状況の時間割・空いている所のタップで時間を選び、その場のシートで予約・取り消す・予約の箱を押して詳細のシート・時間割の上での変更と元に戻す・取消・予約一覧〔行を押して同じ詳細のシート。「変更」で、その会議室の 1 日の時間割の上で変える〕。CoCoToru にはつながず、サインインのシートも出ない）
 - 登録・申請は、アプリのメモリの中の見本に入るだけ（アプリを閉じるか、ログアウトすると初めに戻る）。Face ID でのログインは、デモでは使わない
 - マイアプリの上に「デモ: 見本のデータです」と出る（デモは、各機能の `*Source.ts` が src/demo/ の見本を返す。サーバーには一度も問い合わせない）
 
@@ -111,7 +111,8 @@ Things to try after signing in:
   from HealthKit (read only; the app never writes to HealthKit)
 - Meeting rooms (会議室予約): a day grid per room; tap a free slot to pick a
   time, then book it from the sheet that opens. Tap a booking to see its
-  details; your own bookings can be changed on the grid or cancelled (sample
+  details; your own bookings can be changed on the grid or cancelled. The
+  予約一覧 tab lists your bookings and opens the same details sheet (sample
   data only; the real system is not contacted)
 - Face ID sign-in is available for real accounts only
 ```

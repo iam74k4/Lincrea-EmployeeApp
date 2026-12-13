@@ -199,6 +199,17 @@ export function movableOnGrid(r: Reservation, rules: RoomRules, now: number | nu
 }
 
 /**
+ * 予約を、その会議室の 1 日の時間割の上で変えられるか（予約一覧の「変更」）。会議室を予約でき（見るだけでない）、
+ * その日を時間割に出し（見る日）、その日に予約でき（canBookOn）、時間割の上で動かせる予約（movableOnGrid）。
+ * today は今日（日本の暦の日）、clock はいまの時（日本の時刻で比べる）
+ */
+export function changeableOnDay(r: Reservation, room: Room | undefined, rules: RoomRules, today: string, clock: Date): boolean {
+  if (!room || room.id !== r.roomId || !isBookable(room) || !isRoomDay(r.date, rules)) return false;
+  const now = nowOn(r.date, today, clock);
+  return canBookOn(r.date, today, now, rules) && movableOnGrid(r, rules, now);
+}
+
+/**
  * 選んだ時間を、いまの時刻より後に寄せる（画面を開いたまま時刻が進み、始まりが過ぎたとき）。
  * 刻み 1 つ分も残らなければ null（選んだ時間を消す）。now は今日のいまの時刻（分。ほかの日は null で、そのまま返す）
  */
