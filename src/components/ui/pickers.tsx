@@ -115,6 +115,7 @@ export function Sheet({
   onClose,
   onClosed,
   compact,
+  action,
   children,
 }: {
   visible: boolean;
@@ -124,6 +125,8 @@ export function Sheet({
   onClosed?: () => void;
   /** 中身の高さだけの、下からのシートにする（日付・時刻・会議室の予約。後ろの画面が見えたまま選べる。後ろを押すと閉じる。キーボードが出たら、その上に上げる） */
   compact?: boolean;
+  /** 見出しの右（閉じるの左）に出す押し手（いくつも選ぶシートの「追加」）。キーボードが出ていても押せるよう、下ではなく上に置く */
+  action?: { title: string; onPress: () => void; disabled?: boolean };
   children: ReactNode;
 }) {
   const c = useColors();
@@ -149,14 +152,32 @@ export function Sheet({
     if (wasVisible.current && !visible && !MODAL_REPORTS_DISMISS) closedRef.current?.();
     wasVisible.current = visible;
   }, [visible]);
+  const close = (
+    <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12}>
+      <Icon name="close" size={17} weight="semibold" tintColor={c.text} />
+    </Pressable>
+  );
   const head = (
     <View style={styles.sheetHead}>
       <Text style={[styles.sheetTitle, { color: c.text }]} accessibilityRole="header">
         {title}
       </Text>
-      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12}>
-        <Icon name="close" size={17} weight="semibold" tintColor={c.text} />
-      </Pressable>
+      {action ? (
+        <View style={styles.sheetHeadEnd}>
+          <Pressable
+            onPress={action.onPress}
+            disabled={action.disabled}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: Boolean(action.disabled) }}
+            hitSlop={12}
+          >
+            <Text style={[styles.sheetAction, { color: action.disabled ? c.textSecondary : c.accent }]}>{action.title}</Text>
+          </Pressable>
+          {close}
+        </View>
+      ) : (
+        close
+      )}
     </View>
   );
   if (compact) {
@@ -525,18 +546,27 @@ export function SelectField<V extends string>({
   );
 }
 
-/** 探して選ぶ一覧の1件（group は小見出し。同じ group が続く行を 1 枚のカードにまとめ、上に出す） */
-export type Found<T> = { key: string; label: string; detail?: string; group?: string; value: T };
+/**
+ * 探して選ぶ一覧の1件（group は小見出し。同じ group が続く行を 1 枚のカードにまとめ、上に出す）。
+ * value の代わりに members を持つ行は、まとめて選ぶ行（いくつも選ぶときだけ出す。組織の全員など）: 押すと members の全員に印を付け、
+ * 全員に付いていれば全員から外す
+ */
+export type Found<T> = { key: string; label: string; detail?: string; group?: string } & ({ value: T; members?: undefined } | { members: FoundOne<T>[]; value?: undefined });
+/** 1 件だけを選ぶ行 */
+export type FoundOne<T> = Extract<Found<T>, { value: T }>;
 
 /**
  * 文字で探して選ぶ欄（プロジェクト・承認者など）。押すとシートが開き、打った文字で search を呼ぶ（空の文字でも呼ぶ）。
- * search の失敗は、シートの中に文を出す。キーボードの検索のキーを押したとき、1 件に絞れていれば、それに決める
+ * search の失敗は、シートの中に文を出す。キーボードの検索のキーを押したとき、1 件に絞れていれば、それに決める。
+ * onPick の代わりに onPickMany を渡すと、いくつも選べる: 行を押すたびに印を付け外しし（探す文字を変えても、付けた印は残る）、
+ * 右上の「追加」でまとめて決める。閉じる（×）と、選んだものは捨てる。検索のキーは、1 件に絞れていれば印を付けて、探す文字を空にする
  */
 export function SearchField<T>({
   label,
   value,
   search,
   onPick,
+  onPickMany,
   first,
   placeholder = '選択',
   hint = '名前で探す',
@@ -546,18 +576,20 @@ export function SearchField<T>({
   label: string;
   value: string;
   search: (text: string, signal: AbortSignal) => Promise<Found<T>[]>;
-  onPick: (value: T) => void;
   first?: boolean;
   placeholder?: string;
   hint?: string;
   disabled?: boolean;
   /** 見出しを出さず、値を左から太く出す（PickerRow の bare） */
   bare?: boolean;
-}) {
+} & ({ onPick: (value: T) => void; onPickMany?: undefined } | { onPickMany: (values: T[]) => void; onPick?: undefined })) {
   const c = useColors();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [state, setState] = useState<{ items: Found<T>[]; error: string; loading: boolean }>({ items: [], error: '', loading: false });
+  // いくつも選ぶときに、印を付けたもの（押した順。まとめて選ぶ行は、その全員）
+  const [picked, setPicked] = useState<FoundOne<T>[]>([]);
+  const many = onPickMany !== undefined;
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
@@ -573,14 +605,50 @@ export function SearchField<T>({
       controller.abort();
     };
   }, [open, text, search]);
+  const has = (ps: readonly FoundOne<T>[], o: FoundOne<T>) => ps.some((p) => p.key === o.key);
+  const isPicked = (o: Found<T>) => (o.members ? o.members.length > 0 && o.members.every((m) => has(picked, m)) : has(picked, o));
+  const toggle = (o: Found<T>) =>
+    setPicked((ps) => {
+      const ones = o.members ?? [o];
+      // まとめて選ぶ行は、全員に印が付いていれば全員を外し、そうでなければ、まだの人に付ける
+      if (ones.every((m) => has(ps, m))) return ps.filter((p) => !ones.some((m) => m.key === p.key));
+      return [...ps, ...ones.filter((m) => !has(ps, m))];
+    });
   const pick = (o: Found<T>) => {
-    onPick(o.value);
+    if (many) return toggle(o);
+    if (o.members) return;
+    onPick?.(o.value);
     setOpen(false);
+  };
+  const submit = () => {
+    if (state.loading || state.items.length !== 1) return;
+    const only = state.items[0];
+    if (!many) return pick(only);
+    // 次の人をすぐ打てるように、探す文字を空にする（印はもう付いていれば外さない）
+    if (!isPicked(only)) toggle(only);
+    setText('');
+  };
+  const finish = () => {
+    const values = picked.map((p) => p.value);
+    setOpen(false);
+    setPicked([]);
+    // 次に開いたとき、絞り込んだままでなく全員から選べるように
+    setText('');
+    onPickMany?.(values);
+  };
+  const close = () => {
+    setOpen(false);
+    setPicked([]);
   };
   return (
     <>
       <PickerRow label={label} value={value} placeholder={placeholder} onPress={() => setOpen(true)} first={first} disabled={disabled} bare={bare} />
-      <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
+      <Sheet
+        visible={open}
+        title={label}
+        onClose={close}
+        action={many ? { title: picked.length > 0 ? `追加（${picked.length}）` : '追加', onPress: finish, disabled: picked.length === 0 } : undefined}
+      >
         <View style={styles.searchBox}>
           <TextInput
             value={text}
@@ -591,7 +659,9 @@ export function SearchField<T>({
             autoCapitalize="none"
             clearButtonMode="while-editing"
             returnKeyType="search"
-            onSubmitEditing={() => !state.loading && state.items.length === 1 && pick(state.items[0])}
+            // いくつも選ぶときは、検索のキーでキーボードを閉じない（続けて次の人を打つ）
+            submitBehavior={many ? 'submit' : undefined}
+            onSubmitEditing={submit}
             accessibilityLabel={hint}
             style={[styles.searchInput, { backgroundColor: c.card, color: c.text }]}
           />
@@ -612,10 +682,19 @@ export function SearchField<T>({
                   <Pressable
                     key={o.key}
                     onPress={() => pick(o)}
-                    accessibilityRole="button"
+                    accessibilityRole={many ? 'checkbox' : 'button'}
+                    accessibilityState={many ? { checked: isPicked(o) } : undefined}
                     accessibilityLabel={[o.label, o.detail].filter(Boolean).join('、')}
                     style={({ pressed }) => [styles.option, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator }, pressed && { backgroundColor: c.pressed }]}
                   >
+                    {/* いくつも選ぶときは、はじめから丸を出す（押すと選べると分かるように） */}
+                    {many ? (
+                      isPicked(o) ? (
+                        <Icon name="check-filled" size={22} tintColor={c.accent} />
+                      ) : (
+                        <Icon name="circle-empty" size={22} tintColor={c.textSecondary} />
+                      )
+                    ) : null}
                     <View style={styles.optionText}>
                       <Text style={[styles.optionLabel, { color: c.text }]}>{o.label}</Text>
                       {o.detail ? <Text style={[styles.optionDetail, { color: c.textSecondary }]}>{o.detail}</Text> : null}
@@ -969,6 +1048,8 @@ const styles = StyleSheet.create({
   compactPlain: { borderWidth: StyleSheet.hairlineWidth },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20 },
   sheetTitle: { fontSize: 20, fontWeight: '700' },
+  sheetHeadEnd: { flexDirection: 'row', alignItems: 'center', gap: 24 },
+  sheetAction: { fontSize: 17, fontWeight: '600' },
   calendar: { paddingHorizontal: 12 },
   calHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 8 },
   calTitle: { fontSize: 18, fontWeight: '600' },

@@ -18,7 +18,7 @@ export type KnownApp = {
 };
 
 /** RN で作り替えたアプリの最初の画面 */
-export type NativeRoute = '/tims' | '/rooms' | '/health' | '/qualifications' | '/payslip' | '/tax-notice' | '/walk';
+export type NativeRoute = '/tims' | '/rooms' | '/health' | '/qualifications' | '/payslip' | '/tax-notice' | '/walk' | '/vouchers';
 
 export const KNOWN_APPS: Record<string, KnownApp> = {
   L_Tims: {
@@ -70,6 +70,14 @@ export const KNOWN_APPS: Record<string, KnownApp> = {
     icon: 'walk',
     order: 7,
     route: '/walk',
+  },
+  // EZCraft のアプリではない（L-Connec+ の金券）。一覧には src/myApps/extraApps.ts が足す（いまは開発中のビルドだけ）
+  LConnecPlus: {
+    name: '金券',
+    subtitle: '所有金券・受け渡し・精算申請',
+    icon: 'ticket',
+    order: 8,
+    route: '/vouchers',
   },
 };
 

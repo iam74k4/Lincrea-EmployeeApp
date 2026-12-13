@@ -26,9 +26,8 @@ import { appsBySystem } from '../myApps/extraApps';
 import { useSession } from '../session/SessionContext';
 import { isDemoSession } from '../demo/demoAccount';
 import { DEMO_APPS } from '../demo/demoApps';
-import { SHORTCUTS, type Shortcut } from '../shortcuts/shortcuts';
 import { loadCachedApps, saveCachedApps } from '../myApps/myAppsCache';
-import { sizes, useColors, type Colors } from '../core/theme';
+import { useColors, type Colors } from '../core/theme';
 
 /** アプリがこの数より多いときだけ、検索バーを出す */
 const SEARCH_FROM = 8;
@@ -59,7 +58,7 @@ export function MyAppsScreen() {
   // 起動してすぐは、前回の一覧（端末の控え。src/myApps/myAppsCache.ts）を出しておき、サーバーの返事が来たら入れ替える
   // （サーバーに聞き終わるまで、一覧が空のまま待たせない）。聞けなかったときは、控えの一覧は引っ込めて、失敗を出す
   const username = session?.username ?? '';
-  // 審査用のデモ: 一覧は見本（サーバーに聞かない・控えも使わない）。アプリと近道は、ふつうと同じ画面を開き、各機能が見本のデータを返す（src/demo/）
+  // 審査用のデモ: 一覧は見本（サーバーに聞かない・控えも使わない）。アプリは、ふつうと同じ画面を開き、各機能が見本のデータを返す（src/demo/）
   const demo = isDemoSession(session);
   const fresh = useRef(false); // サーバーから読んだ一覧を出したか（出したあとは、控えで上書きしない）
   const fromCache = useRef(false); // いま出している一覧が、控えか
@@ -161,21 +160,10 @@ export function MyAppsScreen() {
   // システムごとの枠（EZCraft のアプリと、CoCoToru の会議室予約）。ログインも別々なので、見出しで分ける
   const sections = useMemo(() => appsBySystem(visibleApps).map((group) => ({ title: group.system, data: group.apps })), [visibleApps]);
 
-  // ④ 近道。使えるアプリ（一覧にあって稼働中）のものだけ。検索しているあいだは出さない
-  const shortcuts = useMemo(
-    () => (query.trim() ? [] : SHORTCUTS.filter((s) => apps?.some((app) => app.logicName === s.app && app.isAvailable))),
-    [apps, query],
-  );
-
   // 続けて押しても（二度押し）、画面は1枚だけ開く
   const lastOpenAt = useRef(0);
 
-  const openShortcut = (shortcut: Shortcut) => {
-    if (isDoubleTap(lastOpenAt)) return;
-    router.push(shortcut.route);
-  };
-
-  // ⑤ 行を押したら、そのアプリを開く
+  // ④ 行を押したら、そのアプリを開く
   const openApp = (app: MyApp) => {
     if (isDoubleTap(lastOpenAt)) return;
     if (!app.isAvailable) {
@@ -238,7 +226,7 @@ export function MyAppsScreen() {
         )}
         renderSectionHeader={({ section }) => (
           <Text
-            style={[styles.sectionTitle, section !== sections[0] ? styles.laterSection : shortcuts.length === 0 && styles.firstSectionAlone]}
+            style={[styles.sectionTitle, section !== sections[0] ? styles.laterSection : styles.firstSection]}
             accessibilityRole="header"
           >
             {section.title}
@@ -268,29 +256,6 @@ export function MyAppsScreen() {
                   <Text style={styles.staleText}>{error}</Text>
                   <Text style={styles.retryText}>もう一度読み込む</Text>
                 </Pressable>
-              )}
-              {/* よく使う: 1枚のカードに横1列。アイコンの下に短い名前（小見出しは出さない） */}
-              {shortcuts.length > 0 && (
-                <View style={styles.shortcuts}>
-                  {shortcuts.map((shortcut) => (
-                    <Pressable
-                      key={shortcut.key}
-                      onPress={() => openShortcut(shortcut)}
-                      style={({ pressed }) => [styles.shortcut, pressed && styles.pressed]}
-                      accessibilityRole="button"
-                      accessibilityLabel={shortcut.title}
-                      accessibilityHint={shortcut.subtitle}
-                    >
-                      <View style={styles.shortcutIcon}>
-                        <Icon name={shortcut.icon} size={24} weight="medium" tintColor={c.iconGlyph} />
-                      </View>
-                      {/* 大きい文字の設定でも、名前を「残業…」と切らない。入りきらないときだけ、この欄の文字を縮める */}
-                      <Text style={styles.shortcutTitle} numberOfLines={1} adjustsFontSizeToFit>
-                        {shortcut.short ?? shortcut.title}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
               )}
             </View>
           ) : undefined
@@ -406,42 +371,10 @@ function createStyles(c: Colors) {
     },
     // 2 つ目からの枠の見出しは、上のカードとのあいだを空ける
     laterSection: { paddingTop: 24 },
-    // 近道がない（検索中など）ときの、いちばん上の見出し
-    firstSectionAlone: { paddingTop: 16 },
-    // よく使う: 1枚のカードに、4つを同じ幅で横に並べる
-    shortcuts: {
-      flexDirection: 'row',
-      marginHorizontal: 16,
-      marginTop: 16,
-      marginBottom: 20,
-      paddingHorizontal: 8,
-      paddingTop: 16,
-      paddingBottom: 14,
-      borderRadius: sizes.cardRadius,
-      backgroundColor: c.card,
-    },
-    shortcutIcon: {
-      width: 48,
-      height: 48,
-      borderRadius: 13,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.iconTile,
-    },
-    shortcut: {
-      flex: 1,
-      alignItems: 'center',
-      gap: 8,
-      minHeight: 76,
-      // 大きい文字で名前が欄いっぱいになっても、となりの名前とくっつかないように
-      paddingHorizontal: 3,
-    },
+    // いちばん上の見出し
+    firstSection: { paddingTop: 16 },
     pressed: {
       opacity: 0.6,
-    },
-    shortcutTitle: {
-      fontSize: 12,
-      color: c.text,
     },
     empty: {
       marginTop: 64,

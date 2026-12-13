@@ -170,6 +170,8 @@ export function CardList<T>({
   onRefresh,
   footer,
   revealOn,
+  onEndReached,
+  loadingMore,
 }: {
   items: readonly T[];
   keyExtractor: (item: T, index: number) => string;
@@ -183,6 +185,10 @@ export function CardList<T>({
   footer?: ReactNode;
   /** これが変わったら、行の見出しまで送る（上の説明） */
   revealOn?: unknown;
+  /** 下の端まで送ったとき（一覧の続きを読む）。開いただけでは呼ばない（人が送ってから） */
+  onEndReached?: () => void;
+  /** 続きを読んでいるあいだ、一覧の下に読み込み中のしるしを出す */
+  loadingMore?: boolean;
 }) {
   const c = useColors();
   const root = useRef<ComponentRef<typeof View>>(null);
@@ -237,6 +243,8 @@ export function CardList<T>({
     const l = list.current;
     if (l) revealFocusedInput({ content: l.getScrollResponder()?.getInnerViewRef(), frame: l.getNativeScrollRef(), scrollTo: (y) => l.scrollToOffset({ offset: y, animated: true }) });
   });
+  // 開いただけで下の端に届く短い一覧で、続きを読みに行かないよう、人が送ってからにする
+  const dragged = useRef(false);
   const last = items.length - 1;
   const renderCell = useCallback(
     ({ item, index }: ListRenderItemInfo<T>) => (
@@ -272,6 +280,12 @@ export function CardList<T>({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} /> : undefined}
+        onScrollBeginDrag={() => {
+          dragged.current = true;
+        }}
+        onEndReached={onEndReached ? () => dragged.current && onEndReached() : undefined}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={loadingMore ? <ActivityIndicator style={styles.spinner} color={c.textSecondary} accessibilityLabel="読み込み中" /> : undefined}
       />
       {footer ? (
         <FixedFooter onHeight={bottom.setFooterHeight} keyboard={bottom.keyboard} bar={bottom.bar}>

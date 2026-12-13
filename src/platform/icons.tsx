@@ -35,16 +35,12 @@ const GLYPHS = {
   app: { ios: 'app.fill', android: 'apps' },
   desktop: { ios: 'desktopcomputer', android: 'desktop_windows' },
   walk: { ios: 'figure.walk', android: 'directions_walk' },
-  // 知っているアプリ（src/myApps/knownApps.ts）と近道（src/shortcuts/shortcuts.ts）
+  // 知っているアプリ（src/myApps/knownApps.ts）
   'clock-person': { ios: 'person.badge.clock.fill', android: 'schedule' },
   yen: { ios: 'yensign.circle.fill', android: 'currency_yen' },
   bank: { ios: 'building.columns.fill', android: 'description' },
   heart: { ios: 'heart.fill', android: 'favorite' },
   graduation: { ios: 'graduationcap.fill', android: 'school' },
-  'calendar-clock': { ios: 'calendar.badge.clock', android: 'calendar_month' },
-  timer: { ios: 'timer', android: 'more_time' },
-  'sun-beach': { ios: 'sun.max.fill', android: 'beach_access' },
-  'document-add': { ios: 'doc.text.fill', android: 'post_add' },
   calendar: { ios: 'calendar', android: 'calendar_month' },
   briefcase: { ios: 'briefcase', android: 'work' },
   'document-check': { ios: 'checkmark.rectangle.portrait', android: 'assignment_turned_in' },
@@ -52,6 +48,9 @@ const GLYPHS = {
   // 会議室予約（src/screens/rooms/）
   door: { ios: 'door.left.hand.open', android: 'meeting_room' },
   list: { ios: 'list.bullet', android: 'format_list_bulleted' },
+  // 金券（src/screens/vouchers/）
+  ticket: { ios: 'ticket.fill', android: 'confirmation_number' },
+  receipt: { ios: 'doc.plaintext', android: 'receipt_long' },
 } as const satisfies Record<string, Glyph>;
 
 /** アイコンの名前（意味の名前。端末ごとの名前ではない） */

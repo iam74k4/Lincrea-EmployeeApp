@@ -28,27 +28,31 @@ describe('knownApp: 知っているアプリ', () => {
 });
 
 describe('マイアプリの枠（システムごとに分ける）', () => {
-  it('会議室予約は CoCoToru、ほか（知らないアプリも）は EZCraft', () => {
+  it('会議室予約は CoCoToru、金券は L-Connec+、ほか（知らないアプリも）は EZCraft', () => {
     expect(systemOf(app('CoCoToru'))).toBe('CoCoToru');
+    expect(systemOf(app('LConnecPlus'))).toBe('L-Connec+');
     expect(systemOf(app('L_Tims'))).toBe('EZCraft');
     expect(systemOf(app('L_Unknown'))).toBe('EZCraft');
     for (const id of ['constructor', 'toString', '__proto__']) expect(systemOf(app(id))).toBe('EZCraft');
   });
 
-  it('EZCraft の枠が先、CoCoToru の枠があと。枠の中は渡した順のまま。アプリのない枠は出さない', () => {
+  it('EZCraft・CoCoToru・L-Connec+ の枠の順。枠の中は渡した順のまま。アプリのない枠は出さない', () => {
     const list = withExtraApps([app('L_Tims'), app('L_Payslip')]);
     expect(appsBySystem(list).map((g) => [g.system, g.apps.map((a) => a.logicName)])).toEqual([
       ['EZCraft', ['L_Tims', 'L_Payslip']],
       ['CoCoToru', ['CoCoToru']],
+      // 金券は、開発中のビルド（試験も）だけ一覧に足す
+      ['L-Connec+', ['LConnecPlus']],
     ]);
     expect(appsBySystem([app('L_Tims')]).map((g) => g.system)).toEqual(['EZCraft']);
     expect(appsBySystem([])).toEqual([]);
   });
 
-  it('デモでも、会議室予約は CoCoToru の枠に出る', () => {
+  it('デモでも、会議室予約は CoCoToru の枠、金券は L-Connec+ の枠に出る', () => {
     expect(appsBySystem(DEMO_APPS).map((g) => [g.system, g.apps.length])).toEqual([
-      ['EZCraft', DEMO_APPS.length - 1],
+      ['EZCraft', DEMO_APPS.length - 2],
       ['CoCoToru', 1],
+      ['L-Connec+', 1],
     ]);
   });
 });

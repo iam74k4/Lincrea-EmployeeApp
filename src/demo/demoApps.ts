@@ -1,5 +1,6 @@
 // 審査用のデモで見せるマイアプリ（本物と同じアプリケーション ID。名前とアイコンは src/myApps/knownApps.ts）。
 import type { MyApp } from '../models/myApp';
+import { VOUCHERS_LISTED } from '../myApps/extraApps';
 
 const icon = { name: 'desktop', color: '#FFFFFF', background: '#1C6EF2' };
 const app = (logicName: string, formName: string, name: string, description: string): MyApp => ({
@@ -24,4 +25,6 @@ export const DEMO_APPS: MyApp[] = [
   app('L_Payslip_Juminzei', 'LPJZ_Main', '住民税特別徴収税額通知書', '住民税の通知書'),
   app('L_ITEE', 'frmIteeSearch', '情報処理試験資格取得者検索', '情報処理技術者試験の資格取得者を探す'),
   app('YIF_walk_the_talk', 'mainMenu_id_2026Walk', 'Walk the Talk', '歩数の登録とポイント'),
+  // 金券は、マイアプリと同じく開発中のビルドだけ（src/myApps/extraApps.ts の VOUCHERS_LISTED）
+  ...(VOUCHERS_LISTED ? [app('LConnecPlus', '', '金券', 'L-Connec+ の金券')] : []),
 ];

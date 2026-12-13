@@ -52,6 +52,21 @@ export async function saveIncoming(base64: string, name: string): Promise<File> 
   return file;
 }
 
+/** 受け取った中身（バイト列）を、一時的な場所にファイルとして置く。置いたファイルを返す */
+export async function saveIncomingBytes(bytes: Uint8Array, name: string): Promise<File> {
+  discardOld();
+  const folder = new Directory(Paths.cache, FOLDER, String(Date.now()));
+  folder.create({ intermediates: true });
+  const file = new File(folder, name);
+  await file.write(bytes);
+  return file;
+}
+
+/** この端末のファイル（選んだ写真など）の中身を読む */
+export async function readBytes(uri: string): Promise<Uint8Array<ArrayBuffer>> {
+  return new File(uri).bytes();
+}
+
 /** 古い（10 分より前に置いた）ファイルを消す。all なら、すべて消す（ログアウト） */
 export function discardOld(all = false): void {
   try {

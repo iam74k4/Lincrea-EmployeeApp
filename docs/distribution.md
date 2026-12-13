@@ -85,7 +85,7 @@ LINCREA は TestFlight で配る。develop にプルリクエストをマージ�
 ログインがないと「中を確かめられない」（Guideline 2.1(a) Information Needed）で断られる（2026-11-24 に一度断られた）。
 
 - ユーザー名 `appreview`、パスワード `LincreaDemo2026`（src/demo/demoAccount.ts。リポジトリは公開なので誰でも分かるが、見本のデータしか出ない）
-- デモで見られるもの: マイアプリの一覧と「よく使う」、勤怠 TiMS（勤務表・1日の登録・勤務表申請・各種申請と取り下げ・承認待ち）、
+- デモで見られるもの: マイアプリの一覧、勤怠 TiMS（勤務表・1日の登録・勤務表申請・各種申請と取り下げ・承認待ち）、
   給与・賞与明細（デモでは明細のパスワードを聞かない）、住民税の通知書、健康診断（予約・受診・配偶者の受診）、資格取得者の検索、
   Walk the Talk（歩数入力を開くと、ヘルスケアの歩数が今日までの欄に入る。目標歩数・ランキング）、
   会議室予約（空き状況の時間割・空いている所のタップで時間を選び、その場のシートで予約・取り消す・予約の箱を押して詳細のシート・時間割の上での変更と元に戻す・取消・予約一覧〔行を押して同じ詳細のシート。「変更」で、その会議室の 1 日の時間割の上で変える〕。CoCoToru にはつながず、サインインのシートも出ない）
@@ -102,7 +102,7 @@ account. Signing in with the credentials above opens a demo mode with sample dat
 no company server is contacted and nothing is saved.
 
 Things to try after signing in:
-- My Apps: the list of portal apps and the shortcuts at the top
+- My Apps: the list of portal apps
 - Attendance (勤怠 TiMS): timesheet, register a day, overtime / paid leave
   requests and their status (cancel a pending request), approvals, leave balance
 - Payslips (給与・賞与明細): payslips open without a password in demo mode
