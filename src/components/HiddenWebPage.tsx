@@ -2,11 +2,11 @@
 // アプリの画面はアプリが描くが、ページにしかできないこと（明細の公式の PDF を作るなど）だけに使う。
 // ログインは、アプリの通信が受け取った Cookie をそのまま使う（iOS は sharedCookiesEnabled。Android は Cookie を共有する）。
 // 押せない・見えない（透明・触れない）が、ページの JS がふつうに動くように、画面の大きさは持たせる。
-// 読むのは、開いたページと同じホストだけ。ほかのページからの知らせは受け取らない（src/components/hiddenPage.ts）。
+// 読むのは、開いたページと同じホストだけ。ほかのページからの知らせは受け取らない（src/components/webViewRules.ts）。
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-import { hiddenPageMayLoad, onHiddenPageHost } from './hiddenPage';
+import { hiddenPageMayLoad, onHiddenPageHost } from './webViewRules';
 
 /** 読まない先を、端末のブラウザーやほかのアプリに渡させない（react-native-webview は、originWhitelist に合わない先を端末で開く） */
 const EVERY_ORIGIN = ['*'];

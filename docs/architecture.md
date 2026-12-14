@@ -185,7 +185,7 @@ LincreaApp/
     ├── server/          2 通信（http.ts・ezcraft/・cocotoru/・lconnect/・microsoftSignIn.ts）
     ├── models/          1 相手に依存しない型
     ├── platform/        1 端末ごとの部品の包み
-    ├── core/            1 つなぎ先・時計・暦・文字・テーマ・版の名前
+    ├── core/            1 つなぎ先・時計・暦・文字・テーマ・版の名前・シートを出す頼み（sheetRequest）
     ├── shims/           1 Metro で差し替える部品
     └── __tests__/       単体テスト（*-test.ts）
 ```
@@ -251,6 +251,8 @@ LincreaApp/
 2. 返事は、クライアントの中で `src/models/` の型に直す。生の形は `server/<相手>/` の外に出さない。
 3. 画面と部品は `src/server/<相手>/` を import しない。機能のフォルダの `*Source.ts` が、取り先を 1 か所で決めて出す。
 4. つなぎ先の URL などは `src/core/config.ts` に置く。
+5. Microsoft などの画面でサインインが要る相手なら、シートを出す頼みを `src/core/sheetRequest.ts` の `createSheetRequest` で 1 つ作り
+   （`src/rooms/roomsSignIn.ts` と同じ形）、シートは `src/components/SignInSheet.tsx` の部品で作る（開いてよい画面と枠を渡す）。
 
 ### 新しいアプリ（画面）
 

@@ -12,17 +12,14 @@
 // iPhone は、シート（Modal）を出しているあいだ、その下の画面から別のシートを出せない。金券の画面は、読み込むときに
 // 自分のシートを開いていないので、ログイン後の画面の組（src/app/(app)/_layout.tsx）に 1 つだけ置く（会議室予約と同じ）。
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
+import { Text, View } from 'react-native';
 
+import { SignInProgress, SignInSheetFrame, signInStyles, SignInWebView, type SignInOutcome } from '../../components/SignInSheet';
 import { Button } from '../../components/ui/kit';
 import { failureOf } from '../../components/ui/useServerData';
 import { useColors } from '../../core/theme';
-import { Icon } from '../../platform/icons';
-import { MODAL_REPORTS_DISMISS } from '../../platform/modal';
 import { useSession } from '../../session/SessionContext';
-import { settleVouchersSignIn, subscribeVouchersSignIn, vouchersSignInRequested, type VouchersSignInOutcome } from '../../vouchers/vouchersSignIn';
+import { settleVouchersSignIn, subscribeVouchersSignIn, vouchersSignInRequested } from '../../vouchers/vouchersSignIn';
 import { allowedFrameInVouchersSignIn, allowedInVouchersSignIn, expectedEmail, finishVouchersSignIn, reachedVouchersCallback, startVouchersSignIn, vouchersSignInWithHint } from '../../vouchers/vouchersSource';
 
 /** サインインのシートを出す所。ログイン後の画面の組に 1 つ置く */
@@ -37,8 +34,8 @@ function VouchersSignInSheet() {
   const c = useColors();
   const { session } = useSession();
   const [step, setStep] = useState<Step>({ kind: 'starting' });
-  // 閉じ方。決まったらシートを閉じ、閉じ終えてから知らせる（src/screens/rooms/RoomsSignInSheet.tsx と同じ）
-  const [outcome, setOutcome] = useState<VouchersSignInOutcome | null>(null);
+  // 閉じ方。決まったらシートを閉じ、閉じ終えてから知らせる（src/components/SignInSheet.tsx の SignInSheetFrame）
+  const [outcome, setOutcome] = useState<SignInOutcome | null>(null);
   const finishing = useRef(false);
   // Microsoft の画面に渡す会社のメールアドレス（分からなければ空。Microsoft の画面で入れる）
   const email = useRef('');
@@ -84,99 +81,48 @@ function VouchersSignInSheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときに一度だけ
   }, []);
 
-  useEffect(() => {
-    if (!outcome) return;
-    if (!MODAL_REPORTS_DISMISS) {
-      settleVouchersSignIn(outcome);
-      return;
-    }
-    const timer = setTimeout(() => settleVouchersSignIn(outcome), 1500);
-    return () => clearTimeout(timer);
-  }, [outcome]);
-
   return (
-    <Modal
-      visible={outcome === null}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => setOutcome('cancel')}
-      onDismiss={MODAL_REPORTS_DISMISS ? () => settleVouchersSignIn(outcome ?? 'cancel') : undefined}
-    >
-      {/* 上の余白は、シートが状態バーに重なるときだけ付く（Android 15 から。iPhone のシートは重ならず 0） */}
-      <SafeAreaView edges={['top']} style={[styles.sheet, { backgroundColor: c.background }]}>
-        <View style={styles.head}>
-          <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">
-            L-Connec+ にサインイン
+    <SignInSheetFrame title="L-Connec+ にサインイン" outcome={outcome} onClose={() => setOutcome('cancel')} settle={settleVouchersSignIn}>
+      {step.kind === 'web' ? (
+        // Cognito と Microsoft のサインインの画面のほかへは移らない（枠は Microsoft のサインインの仕組みのものだけ）
+        <SignInWebView
+          url={step.url}
+          isPage={allowedInVouchersSignIn}
+          isFrame={allowedFrameInVouchersSignIn}
+          intercept={(url, topFrame) => {
+            // 戻り先（Web 版のページ）は開かない。URL のコードで、アプリがサインインを終える
+            if (reachedVouchersCallback(url)) {
+              void finish(url);
+              return true;
+            }
+            if (!topFrame) return false;
+            // Microsoft のサインインの入口（Cognito から送られる GET）は、会社のメールアドレスを付けて 1 度だけ開き直す
+            const withHint = hinted.current ? url : vouchersSignInWithHint(url, email.current);
+            if (withHint === url) return false;
+            hinted.current = true;
+            setStep({ kind: 'web', url: withHint });
+            return true;
+          }}
+          // 上で止められなかったとき（Android は、送られて移る先を知らせないことがある）も、戻り先に着いたらサインインを終える
+          onNavigated={(url) => {
+            if (reachedVouchersCallback(url)) void finish(url);
+          }}
+          // サインインを終えているあいだに戻り先が返した失敗は、見ない（終えた結果で決める）
+          onFailed={(e, http) => {
+            if (!(http && finishing.current)) failed(e);
+          }}
+        />
+      ) : step.kind === 'failed' ? (
+        <View style={signInStyles.body}>
+          <Text style={[signInStyles.lead, { color: c.text }]}>金券を利用するには、L-Connec+ へのサインインが必要です。会社の Microsoft アカウントでサインインしてください。</Text>
+          <Text style={[signInStyles.lead, { color: c.danger }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            {step.message}
           </Text>
-          <Pressable onPress={() => setOutcome('cancel')} accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12}>
-            <Icon name="close" size={17} weight="semibold" tintColor={c.text} />
-          </Pressable>
+          <Button title="もう一度サインイン" onPress={() => void begin()} />
         </View>
-        {step.kind === 'web' ? (
-          <WebView
-            source={{ uri: step.url }}
-            // 会議室予約などで受け取った Microsoft のサインインを渡す（パスワードを入れ直さずに済むことがある）
-            sharedCookiesEnabled
-            thirdPartyCookiesEnabled
-            // 開くたびにまっさらな保存域を使う（iOS。WebView に残ったクッキーは、ログアウトで消せないため）
-            cacheEnabled={false}
-            setSupportMultipleWindows={false}
-            originWhitelist={['https://*']}
-            onShouldStartLoadWithRequest={(request) => {
-              // 戻り先（Web 版のページ）は開かない。URL のコードで、アプリがサインインを終える
-              if (reachedVouchersCallback(request.url)) {
-                void finish(request.url);
-                return false;
-              }
-              // 画面の中の枠（iOS だけが知らせる）は、Microsoft のサインインの仕組みのものだけ読む（ブラウザーでも開かない）
-              if (request.isTopFrame === false) return allowedFrameInVouchersSignIn(request.url);
-              // Microsoft のサインインの入口（Cognito から送られる GET）は、会社のメールアドレスを付けて 1 度だけ開き直す
-              const withHint = hinted.current ? request.url : vouchersSignInWithHint(request.url, email.current);
-              if (withHint !== request.url) {
-                hinted.current = true;
-                setStep({ kind: 'web', url: withHint });
-                return false;
-              }
-              if (allowedInVouchersSignIn(request.url)) return true;
-              if (request.url.startsWith('https://')) void Linking.openURL(request.url);
-              return false;
-            }}
-            // 上で止められなかったとき（Android は、送られて移る先を知らせないことがある）も、戻り先に着いたらサインインを終える
-            onNavigationStateChange={(nav) => {
-              if (reachedVouchersCallback(nav.url)) void finish(nav.url);
-            }}
-            startInLoadingState
-            onError={() => failed(new Error('サインイン画面を読み込めませんでした。通信環境の良い場所で再度お試しください。'))}
-            onHttpError={(e) => {
-              if (e.nativeEvent.statusCode >= 400 && !finishing.current) failed(new Error('サインインできませんでした。再度お試しください。'));
-            }}
-            style={styles.web}
-          />
-        ) : step.kind === 'failed' ? (
-          <View style={styles.body}>
-            <Text style={[styles.lead, { color: c.text }]}>金券を利用するには、L-Connec+ へのサインインが必要です。会社の Microsoft アカウントでサインインしてください。</Text>
-            <Text style={[styles.lead, { color: c.danger }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
-              {step.message}
-            </Text>
-            <Button title="もう一度サインイン" onPress={() => void begin()} />
-          </View>
-        ) : (
-          <View style={styles.center}>
-            <ActivityIndicator color={c.textSecondary} />
-            <Text style={[styles.lead, { color: c.textSecondary }]}>{step.kind === 'starting' ? 'サインイン画面を開いています…' : 'サインイン中…'}</Text>
-          </View>
-        )}
-      </SafeAreaView>
-    </Modal>
+      ) : (
+        <SignInProgress starting={step.kind === 'starting'} />
+      )}
+    </SignInSheetFrame>
   );
 }
-
-const styles = StyleSheet.create({
-  sheet: { flex: 1 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20 },
-  title: { fontSize: 20, fontWeight: '700' },
-  body: { paddingHorizontal: 16, paddingBottom: 40, gap: 16 },
-  lead: { fontSize: 15, lineHeight: 22, paddingHorizontal: 4 },
-  web: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-});

@@ -383,6 +383,10 @@ flowchart LR
 | L-Connec+ にサインイン（`VouchersSignInSheet`） | 金券で L-Connec+ のサインインが要る | Microsoft の画面だけを出す（メールアドレスは login_hint で渡す）。失敗したら「もう一度サインイン」 |
 
 閉じると、止まっていた読み込みは「サインインが必要です」と「サインイン」の押し手（入り直しは「いま使えません」と「読み直す」）になる。
+
+CoCoToru と L-Connec+ のシートは、同じ部品でできている（`src/components/SignInSheet.tsx`）: 枠（`SignInSheetFrame`。見出し・閉じる押し手、閉じ終えてから答えを返す）、
+WebView（`SignInWebView`。開いてよい画面と枠は相手ごとに渡し、ほかの https の画面は端末のブラウザーで開く。決まりは `src/components/webViewRules.ts` の `signInNavigation`）、
+読み込み中の表示（`SignInProgress`）。シートを出す頼みは、相手ごとに `src/core/sheetRequest.ts` の `createSheetRequest` で 1 つ作る（同時の頼みは 1 枚にまとめる）。
 会議室予約の書き込みの途中でサインインのシートを閉じたときは「CoCoToru にサインインしていないため、処理できませんでした。」と出す。
 
 ## 共通の部品
@@ -404,8 +408,8 @@ flowchart LR
 | `usePrivacyScreen` | `usePrivacyScreen.ts` | アプリの切り替え画面の目隠し |
 | `useKeyboardOverlap`・`revealFocusedInput` | `useKeyboard.ts` | キーボードに隠れる入力欄を見える所へ送る |
 
-`src/components/` の直下には、ほかの部品を置く: `UnavailableView`（つながらない・使えない）・`AppErrorScreen`・`ReloginSheet`・`MyAppRow`・`AppIcon`・
-`GlassButton`（Liquid Glass。使えない・透明度を下げる設定なら塗りの押し手）・`HiddenWebPage`（見えない Web 画面。明細の PDF だけ。上の枠は開いたページと同じホストの https だけを読み、知らせもそのホストからだけ受け取る。読まない先は端末でも開かない。`components/hiddenPage.ts`）。
+`src/components/` の直下には、ほかの部品を置く: `UnavailableView`（つながらない・使えない）・`AppErrorScreen`・`ReloginSheet`・`SignInSheet`（CoCoToru・L-Connec+ のサインインのシートの部品）・`MyAppRow`・`AppIcon`・
+`GlassButton`（Liquid Glass。使えない・透明度を下げる設定なら塗りの押し手）・`HiddenWebPage`（見えない Web 画面。明細の PDF だけ。上の枠は開いたページと同じホストの https だけを読み、知らせもそのホストからだけ受け取る。読まない先は端末でも開かない。`components/webViewRules.ts`）。
 
 ## 共通の決まり
 

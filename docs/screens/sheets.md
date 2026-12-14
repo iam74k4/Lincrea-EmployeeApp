@@ -60,7 +60,7 @@
 
 | | |
 | --- | --- |
-| ファイル | `src/screens/rooms/RoomsSignInSheet.tsx`。置き場は `RoomsSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/rooms/roomsSignIn.ts` |
+| ファイル | `src/screens/rooms/RoomsSignInSheet.tsx`。置き場は `RoomsSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/rooms/roomsSignIn.ts`（しくみは `src/core/sheetRequest.ts`）。枠・WebView・読み込み中の表示は、L-Connec+ と共通の `src/components/SignInSheet.tsx` |
 | 開き方 | 会議室予約の読み書きが「サインインが要る」で止まったとき（`roomsSource` が `requestRoomsSignIn` を呼ぶ）。SSO の印（30 日）で入り直せたときは出ない。同時の頼みは 1 枚にまとめる |
 | 出し方 | シート（全面）。中は WebView（Microsoft のサインインの画面）か、アプリのメールアドレスの欄 |
 | 読むもの | `suggestedRoomsUserId`（いまの人が前にサインインできたメールアドレス、なければ TiMS の社員の表の `email`）。`confirmRoomsSignIn`（CoCoToru の `users/get_me` で、入ったのがそのメールアドレスの人か） |
@@ -116,7 +116,7 @@
 
 | | |
 | --- | --- |
-| ファイル | `src/screens/vouchers/VouchersSignInSheet.tsx`。置き場は `VouchersSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/vouchers/vouchersSignIn.ts` |
+| ファイル | `src/screens/vouchers/VouchersSignInSheet.tsx`。置き場は `VouchersSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/vouchers/vouchersSignIn.ts`（しくみは `src/core/sheetRequest.ts`）。枠・WebView・読み込み中の表示は、CoCoToru と共通の `src/components/SignInSheet.tsx` |
 | 開き方 | 金券の読み書きが「サインインが要る」で止まったとき（`vouchersSource` が `requestVouchersSignIn` を呼ぶ。更新用のトークンがない・使えなくなった）。人を探すシートの中からは出さない（下の「人を探す（シート）」） |
 | 出し方 | シート（全面）。中は WebView（Cognito からすぐ Microsoft のサインインの画面へ送られる） |
 | 読むもの | `expectedEmail`（TiMS の社員の表の自分の `email`。分からなければ空）。`finishVouchersSignIn` の中で L-Connec+ の `/users/me` と TiMS の `email` |
