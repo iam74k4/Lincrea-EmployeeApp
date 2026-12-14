@@ -7,7 +7,7 @@ LINCREA アプリ（Expo / React Native。社員が EZCraft・CoCoToru・L-Conne
 
 1. [architecture.md](architecture.md) — どのシステムとつながり、コードがどの層・フォルダに分かれているか
 2. [data-flow.md](data-flow.md) — ログイン・読み書き・サインインの流れと、端末に残るもの
-3. [screens.md](screens.md) — 画面の一覧・行き来・中身と、共通の部品と決まり
+3. [screens.md](screens.md) — 画面の一覧・行き来・あらましと、共通の部品と決まり。画面ごとの項目・操作・イベントと画像は [screens/](screens/) のアプリごとの文書
 4. [AGENTS.md](../AGENTS.md) — 守る決まりと、終わる前に通すもの（lint・型・テスト）
 5. 手元で動かすなら [device-testing.md](device-testing.md)
 
@@ -17,7 +17,8 @@ LINCREA アプリ（Expo / React Native。社員が EZCraft・CoCoToru・L-Conne
 | --- | --- | --- |
 | [architecture.md](architecture.md) | システム構成・設計の決めごと・技術・7 つの層・フォルダの地図・機能と外部システムの対応・端末ごとの違い・足すときの手順 | 全体をつかむ・新しいアプリや外部 API を足す |
 | [data-flow.md](data-flow.md) | 読み込みと書き込みの流れ・失敗の出し方、EZCraft のログインと内部の口、CoCoToru と L-Connec+ のサインイン、審査用のデモ、端末に残すもの、ログアウト、通知と歩数 | 通信・ログイン・保存を触る・個人の情報の扱いを確かめる |
-| [screens.md](screens.md) | 画面の組み立て・画面一覧・アプリごとの画面の行き来と中身・サインインのシート・共通の部品・共通の決まり（読み込みの見せ方・確かめ・書きかけ・目隠し・見た目） | 画面を足す・直す |
+| [screens.md](screens.md) | 画面の組み立て・画面一覧・アプリごとの画面の行き来とあらまし・サインインのシート・共通の部品・共通の決まり（読み込みの見せ方・確かめ・書きかけ・目隠し・見た目） | 画面を足す・直す |
+| [screens/](screens/)（[login](screens/login.md)・[tims](screens/tims.md)・[payslip](screens/payslip.md)・[health](screens/health.md)・[qualifications](screens/qualifications.md)・[walk](screens/walk.md)・[rooms](screens/rooms.md)・[vouchers](screens/vouchers.md)・[sheets](screens/sheets.md)） | アプリごとの画面の仕様。画面ごとに、デモの画像・開き方・読み書きするもの・項目（表示・入力・ボタン）・操作とイベント・入力の確かめ（順と文言） | 画面の中身を細かく知る・画面を直す・テストの観点を出す |
 | [native-architecture.md](native-architecture.md) | WebView をやめて RN の画面にしたときの決めごと・EZCraft の内部の口の調べ・段階ごとの計画と結果（2026-12-09 に切り替え済み） | 内部の口の細かな決まりと、決めた理由を知る |
 | [distribution.md](distribution.md) | TestFlight で配る流れ（GitHub Actions）・ブランチの役割・外部テストの審査（デモのアカウント）・版の名前と番号・直しの届け方・止まったとき・App Store に出す前に | iOS の版を出す・審査に出す・配った版を調べる |
 | [android-release.md](android-release.md) | Google Play の内部テスト・クローズドテストで配る流れ・出す前にすること（署名の鍵など）・手元で作る・エミュレーターで確かめたこと | Android の版を出す |
@@ -30,6 +31,7 @@ LINCREA アプリ（Expo / React Native。社員が EZCraft・CoCoToru・L-Conne
 - 文書は、書いた日のコードから書いている。**食い違ったらコードと AGENTS.md が正**。気づいたら文書を直す。
 - 画面・流れ・保存するもの・つなぎ先を変えるプルリクエストでは、[architecture.md](architecture.md)・[data-flow.md](data-flow.md)・[screens.md](screens.md) の当たる所も一緒に直す。
   例: 画面を足したら screens.md の「画面一覧」と遷移の図、端末に新しく残すものを足したら data-flow.md の「端末に残すもの」。
+- 画面の項目・文言・操作を変えたら、[screens/](screens/) のそのアプリの文書を直し、画像を撮り直す（[scripts/screenshots/](../scripts/screenshots/README.md)。審査用のデモを Web に描いて撮る）。
 - 図は Mermaid で書く（GitHub の画面でそのまま図になる）。ラベルは `"…"` で囲む（かっこ・スラッシュを含んでも壊れないように）。
 - 細かな決まり（なぜそうしたか）は、文書に写さず、そのファイルの先頭のコメントを指す。
 - 文書だけの変更では、版は作らない（`docs/`・`*.md` だけのマージでは TestFlight の版を作らない。[distribution.md](distribution.md)）。

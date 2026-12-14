@@ -10,7 +10,7 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 
 ## Documentation
 
-`docs/README.md` is the index: `docs/architecture.md` (systems, design decisions, layers, folders), `docs/data-flow.md` (reads and writes, sign-ins, demo mode, what the device keeps, logout), `docs/screens.md` (routes, screen flows, shared UI rules), and the release and device-testing guides. They are written in Japanese and describe the code; this file and the code win when they disagree. When a change alters what they describe (a screen, a flow, what is stored on the device, a connection), update them in the same pull request.
+`docs/README.md` is the index: `docs/architecture.md` (systems, design decisions, layers, folders), `docs/data-flow.md` (reads and writes, sign-ins, demo mode, what the device keeps, logout), `docs/screens.md` (routes, screen flows, shared UI rules), `docs/screens/*.md` (one per app: for each screen a demo image, its items, actions and events, and input checks with their messages), and the release and device-testing guides. They are written in Japanese and describe the code; this file and the code win when they disagree. When a change alters what they describe (a screen, its items or messages, a flow, what is stored on the device, a connection), update them in the same pull request. The images in `docs/screens/images/` are the demo session drawn on the web; retake the ones a change affects with `scripts/screenshots/` (see its README; it changes only `node_modules`, so run `npm ci` afterwards).
 
 ## Commands
 

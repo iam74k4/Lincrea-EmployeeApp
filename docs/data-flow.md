@@ -228,6 +228,7 @@ sequenceDiagram
 - 1 つの操作は 1 つのトランザクションにまとめる（ページはまとめていない所がある）。
 - 知らせのメールの扱いは操作ごとに違う:
   - 勤怠の各種申請（7 種類）とその承認・却下・取消: 承認依頼などのメールが送れなければ、書き込みを戻す（`apply/applySource.ts`）。
+  - 勤務表の承認・却下（1 か月ずつ）: メールが送れなければ、書き込みを戻す（`approval/approvalSource.ts` の `decideMonth`）。
   - 勤務表の申請・一括承認: 書き込みは戻さず、「メールを送れませんでした」と知らせる（ページと同じ。`attendance/timsSource.ts`・`approval/approvalSource.ts`）。
   - 健康診断: メールが送れなくても登録は済んだものとする（ページと同じ。`health/healthSource.ts`）。
 - 書く物（表・順・行・条件）とメールは [src/\_\_tests\_\_/timsWrites-test.ts](../src/__tests__/timsWrites-test.ts) のスナップショットで見張る。
@@ -397,7 +398,7 @@ flowchart LR
 
 - デモのあいだは、ログイン・一覧・読み・書き・ログアウトのどれもサーバーに送らない。起動したときも、サーバーに確かめずにデモで始める。
 - ログインが切れることはない（`reauthenticate` はすぐ `ok`）。明細のパスワードは聞かない。見た記録は書かない。
-- 写真（金券の領収書）は送らず、端末の中だけで使う。
+- 金券の精算申請の領収書は、写真を聞かずに、描いた見本の領収書を足す（金額は金券使用額より少し多い額。S3 には送らない）。
 - 新しい画面を足したら、その `*Source.ts` もデモのときに見本を返すようにする。
   `src/__tests__/demo-test.ts` は、デモのマイアプリに RN の画面のあるアプリがすべて出ること（審査で全部の画面を見られること）を確かめる。
 
@@ -415,7 +416,7 @@ flowchart LR
 | AsyncStorage | `login.rememberedUsername` | ログイン画面の「ユーザー名を保持する」のユーザー名 | 保持をやめてログインしたとき |
 | AsyncStorage | `faceid.username`・`payslip.username`・`payslip.declined` | Face ID の鍵・明細のパスワードがだれのものか、明細の Face ID を「使わない」と答えた人 | それぞれの鍵・パスワードと一緒に |
 | AsyncStorage | `ezcraft.sessionPassphrase.v1` | 内部の口の合言葉（ページから誰でも作れる値。人ごとの秘密ではない） | EZCraft の版が変わったら作り直す |
-| AsyncStorage | `myApps.cache` | マイアプリの一覧の控え（アプリの名前・アイコンだけ。30 日まで） | ログアウト |
+| AsyncStorage | `myApps.cache` | マイアプリの一覧の控え（アプリの記録をそのまま。名前・アイコン・説明・リリースノートなどで、個人のデータはない。30 日まで） | ログアウト |
 | AsyncStorage | `myapp.attendanceDays`・`myapp.attendanceOwner` | 勤怠登録の通知のための、月ごとの日の状態（3 か月）とだれのものか | ログアウト・別の人のログイン |
 | AsyncStorage | `rooms.account` | 端末の CoCoToru のサインインがだれのものか（秘密ではない） | CoCoToru からのログアウトを確かめたとき |
 | AsyncStorage | `rooms.recentTitles` | 会議室予約で最近使った件名 | 使う人のログアウト |

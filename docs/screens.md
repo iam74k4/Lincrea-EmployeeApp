@@ -1,6 +1,7 @@
 # 画面設計
 
-画面の組み立て・行き来・中身と、どの画面にも共通する部品と決まりをまとめる。
+画面の組み立て・行き来・あらましと、どの画面にも共通する部品と決まりをまとめる。
+画面ごとの項目・操作・イベントと画面の画像は、アプリごとの文書（[下の「画面ごとの仕様」](#画面ごとの仕様)）に書く。
 全体の形は [architecture.md](architecture.md)、データの流れは [data-flow.md](data-flow.md) を見る。
 
 > この文書は 2026-12-14 時点のコードから書いた。画面の文言はコードからそのまま写した（「」の中）。
@@ -23,7 +24,7 @@ flowchart TB
 - 起動したときに前のログインを確かめているあいだは、画面の上に待ちの表示をかぶせる（[data-flow.md](data-flow.md#ezcraft) の「起動したとき」）。
 - 画面を描く途中の思わぬ誤りは `ErrorBoundary` が受け、「表示できませんでした」と「もう一度試す」と版の名前を出す（`AppErrorScreen`）。
 - iOS はシート（Modal）を出しているあいだ、その下から別のシートを出せない。そのため、どの画面からでも出る入り直し・サインインのシートは、
-  ログイン後の Stack の横に 1 つずつ置く。選ぶ・探すシートの中にも `ReloginHost` を置き、いちばん上のものだけが出す。
+  ログイン後の Stack の横に 1 つずつ置く。選ぶ・探すシートと承認者の確認のシート（`ApproverSheet`）の中にも `ReloginHost` を置き、いちばん上のものだけが出す。
 
 ### 出し方の種類
 
@@ -42,51 +43,74 @@ flowchart TB
   リンク 1 つで画面を開いて入力させたり押させたりできないようにするため。
 - **勤怠登録の通知**を押すと勤務表を開く。勤務表を見ていれば勤務表のタブにし、勤怠のほかの画面にいれば勤務表まで戻し、ほかなら重ねて開く。
 
+## 画面ごとの仕様
+
+画面ごとに、画像・開き方・読み書きするもの・項目（表示・入力・ボタン）・操作とイベント（開いたとき・押したとき・戻ったときなど）・入力の確かめを書いた。
+
+| 文書 | 画面 |
+| --- | --- |
+| [screens/login.md](screens/login.md) | ログイン・マイアプリ |
+| [screens/tims.md](screens/tims.md) | 勤怠 TiMS（勤務表・工数・各種申請・承認待ち・勤怠実績登録・申請・残業一括申請・勤務表の承認と、そのシート） |
+| [screens/payslip.md](screens/payslip.md) | 給与・賞与明細・明細・閲覧パスワードのシート・住民税の通知書 |
+| [screens/health.md](screens/health.md) | 健康診断・予約登録・受診登録・配偶者受診登録 |
+| [screens/qualifications.md](screens/qualifications.md) | 資格取得者の検索 |
+| [screens/walk.md](screens/walk.md) | Walk the Talk・歩数の記録・歩数入力・目標歩数の設定・ランキング |
+| [screens/rooms.md](screens/rooms.md) | 会議室予約（空き状況・予約一覧・会議室の 1 日・新規予約・予約の変更と、そのシート） |
+| [screens/vouchers.md](screens/vouchers.md) | 金券（トップ・わたす・受け取り/受け渡しの詳細・精算申請・申請の詳細・承認・判定・領収書） |
+| [screens/sheets.md](screens/sheets.md) | 画面をまたいで出るシート（入り直し・サインイン・人を探す・一覧から選ぶ・日付・時刻） |
+
+画像は審査用のデモ（見本のデータ。[data-flow.md](data-flow.md#審査用のデモ)）を Web で描いて撮ったもので、本物の社員のデータは写っていない。
+iPhone・Android の見た目とは、見出しの戻る矢印・アイコン（Web は Android と同じ Material Symbols）・シートの形・Liquid Glass が少し違う。
+デモで出せない画面（承認者だけの承認待ち・勤務表の承認、閲覧パスワード、サインイン・入り直し）は画像がない。
+画面を変えたら、[scripts/screenshots/](../scripts/screenshots/README.md) で撮り直す。
+
 ## 画面一覧
 
 目隠し = アプリの切り替え画面に中身を写さない（`usePrivacyScreen`）。書きかけ = 入力の途中で戻ろうとしたら確かめる（`useUnsavedGuard`）。
 
-| URL（パラメータ） | 見出し | 画面（`src/screens/`） | 目隠し | 書きかけ |
-| --- | --- | --- | --- | --- |
-| `/login` | （なし） | `LoginScreen.tsx` | | |
-| `/` | マイアプリ | `MyAppsScreen.tsx` | | |
-| `/tims`（`tab`・`month`） | 勤務表・工数・各種申請・承認待ち | `tims/TimsTabs.tsx` → `AttendanceScreen`・`KosuScreen`・`ApplyHomeScreen`・`ApprovalScreen` | | |
-| `/tims/day`（`date`・`emp`） | 勤怠実績登録 | `tims/DayScreen.tsx` | | ✓ |
-| `/tims/member`（`emp`・`month`・`applyNo`） | 勤務表の承認 | `tims/AttendanceScreen.tsx` | | |
-| `/tims/apply/new`（`form`・`date`） | 申請の種類（例: 残業申請） | `tims/ApplyScreens.tsx` の `NewApplyScreen` | | ✓ |
-| `/tims/apply/over`（`dates`） | 残業一括申請 | `tims/OverApplyScreen.tsx` | | ✓ |
-| `/tims/apply/[no]` | 申請の詳細 | `tims/ApplyScreens.tsx` の `ApplyDetailScreen` | | |
-| `/tims/apply`・`/tims/approval` | — | `/tims` の各種申請・承認待ちのタブへ送るだけ | | |
-| `/payslip` | 給与・賞与明細 | `payslip/PayslipListScreen.tsx` | ✓ | |
-| `/payslip/detail`（`kind`・`date`・`raw`・`title`・`year`） | 給与明細・賞与明細・SAP賞与明細・源泉徴収票 | `payslip/PayslipDetailScreen.tsx` | ✓ | |
-| `/tax-notice` | 住民税の通知書 | `payslip/TaxNoticeScreen.tsx` | ✓ | |
-| `/health` | 健康診断 | `health/HealthScreen.tsx` | ✓ | |
-| `/health/reserve`（`year`） | 予約登録 | `health/CheckupFormScreens.tsx` の `ReservationScreen` | ✓ | ✓ |
-| `/health/result`（`year`） | 受診登録 | 同 `ResultScreen` | ✓ | ✓ |
-| `/health/spouse`（`year`） | 配偶者受診登録 | 同 `SpouseScreen` | ✓ | ✓ |
-| `/qualifications` | 資格取得者の検索 | `qualifications/QualificationsScreen.tsx` | | |
-| `/walk` | Walk the Talk | `walk/WalkHomeScreen.tsx` | | |
-| `/walk/steps` | 歩数の記録 | `walk/WalkCalendarScreen.tsx` | | |
-| `/walk/week`（`week`） | 歩数入力 | `walk/WalkWeekScreen.tsx` | | ✓ |
-| `/walk/goal` | 目標歩数の設定 | `walk/WalkGoalScreen.tsx` | | ✓ |
-| `/walk/ranking` | ランキング | `walk/WalkRankingScreen.tsx` | | |
-| `/rooms`（`tab`） | 空き状況・予約一覧 | `rooms/RoomsTabs.tsx` → `AvailabilityScreen`・`MyReservationsScreen` | | |
-| `/rooms/room`（`roomId`・`date`・`change`） | 拠点と会議室の名前 | `rooms/RoomDayScreen.tsx` | | |
-| `/rooms/new`（`roomId`・`date`・`start`・`end`・`title`・`kindId`） | 新規予約 | `rooms/ReservationFormScreen.tsx` | | ✓ |
-| `/rooms/edit`（`id` ほか同上） | 予約の変更 | 同 | | ✓ |
-| `/vouchers` | 金券 | `vouchers/VouchersScreen.tsx` | | |
-| `/vouchers/give` | 金券をわたす | `vouchers/GiveScreen.tsx` | | ✓ |
-| `/vouchers/transfer`（`id`・`direction`） | 受け取りの詳細・受け渡しの詳細 | `vouchers/TransferScreen.tsx` | | |
-| `/vouchers/apply`（`id`） | 申請の詳細 | `vouchers/ApplyScreen.tsx` | ✓ | |
-| `/vouchers/new` | 金券精算申請 | `vouchers/NewApplyScreen.tsx` | ✓ | ✓ |
-| `/vouchers/approvals` | 承認 | `vouchers/ApprovalsScreen.tsx` | | |
-| `/vouchers/judge`（`id`） | 申請の判定 | `vouchers/JudgeScreen.tsx` | ✓ | ✓ |
-| `/vouchers/receipt`（`applyId`・`index`） | 領収書（i / n） | `vouchers/ReceiptScreen.tsx` | ✓ | |
+| URL（パラメータ） | 見出し | 画面（`src/screens/`） | 目隠し | 書きかけ | 仕様 |
+| --- | --- | --- | --- | --- | --- |
+| `/login` | （なし） | `LoginScreen.tsx` | | | [ログイン](screens/login.md) |
+| `/` | マイアプリ | `MyAppsScreen.tsx` | | | [ログイン](screens/login.md) |
+| `/tims`（`tab`・`month`） | 勤務表・工数・各種申請・承認待ち | `tims/TimsTabs.tsx` → `AttendanceScreen`・`KosuScreen`・`ApplyHomeScreen`・`ApprovalScreen` | | | [勤怠](screens/tims.md) |
+| `/tims/day`（`date`・`emp`） | 勤怠実績登録 | `tims/DayScreen.tsx` | | ✓ | [勤怠](screens/tims.md) |
+| `/tims/member`（`emp`・`month`・`applyNo`） | 勤務表の承認 | `tims/AttendanceScreen.tsx` | | | [勤怠](screens/tims.md) |
+| `/tims/apply/new`（`form`・`date`） | 申請の種類（例: 残業申請） | `tims/ApplyScreens.tsx` の `NewApplyScreen` | | ✓ | [勤怠](screens/tims.md) |
+| `/tims/apply/over`（`dates`） | 残業一括申請 | `tims/OverApplyScreen.tsx` | | ✓ | [勤怠](screens/tims.md) |
+| `/tims/apply/[no]` | 申請の詳細 | `tims/ApplyScreens.tsx` の `ApplyDetailScreen` | | | [勤怠](screens/tims.md) |
+| `/tims/apply`・`/tims/approval` | — | `/tims` の各種申請・承認待ちのタブへ送るだけ | | | [勤怠](screens/tims.md) |
+| `/payslip` | 給与・賞与明細 | `payslip/PayslipListScreen.tsx` | ✓ | | [給与](screens/payslip.md) |
+| `/payslip/detail`（`kind`・`date`・`raw`・`title`・`year`） | 給与明細・賞与明細・SAP賞与明細・源泉徴収票 | `payslip/PayslipDetailScreen.tsx` | ✓ | | [給与](screens/payslip.md) |
+| `/tax-notice` | 住民税の通知書 | `payslip/TaxNoticeScreen.tsx` | ✓ | | [給与](screens/payslip.md) |
+| `/health` | 健康診断 | `health/HealthScreen.tsx` | ✓ | | [健康](screens/health.md) |
+| `/health/reserve`（`year`） | 予約登録 | `health/CheckupFormScreens.tsx` の `ReservationScreen` | ✓ | ✓ | [健康](screens/health.md) |
+| `/health/result`（`year`） | 受診登録 | 同 `ResultScreen` | ✓ | ✓ | [健康](screens/health.md) |
+| `/health/spouse`（`year`） | 配偶者受診登録 | 同 `SpouseScreen` | ✓ | ✓ | [健康](screens/health.md) |
+| `/qualifications` | 資格取得者の検索 | `qualifications/QualificationsScreen.tsx` | | | [資格](screens/qualifications.md) |
+| `/walk` | Walk the Talk | `walk/WalkHomeScreen.tsx` | | | [Walk](screens/walk.md) |
+| `/walk/steps` | 歩数の記録 | `walk/WalkCalendarScreen.tsx` | | | [Walk](screens/walk.md) |
+| `/walk/week`（`week`） | 歩数入力 | `walk/WalkWeekScreen.tsx` | | ✓ | [Walk](screens/walk.md) |
+| `/walk/goal` | 目標歩数の設定 | `walk/WalkGoalScreen.tsx` | | ✓ | [Walk](screens/walk.md) |
+| `/walk/ranking` | ランキング | `walk/WalkRankingScreen.tsx` | | | [Walk](screens/walk.md) |
+| `/rooms`（`tab`） | 空き状況・予約一覧 | `rooms/RoomsTabs.tsx` → `AvailabilityScreen`・`MyReservationsScreen` | | | [会議室](screens/rooms.md) |
+| `/rooms/room`（`roomId`・`date`・`change`） | 拠点と会議室の名前 | `rooms/RoomDayScreen.tsx` | | | [会議室](screens/rooms.md) |
+| `/rooms/new`（`roomId`・`date`・`start`・`end`・`title`・`kindId`） | 新規予約 | `rooms/ReservationFormScreen.tsx` | | ✓ | [会議室](screens/rooms.md) |
+| `/rooms/edit`（`id`・`roomId`・`start`・`end`・`title`・`kindId`。`date` はない） | 予約の変更 | 同 | | ✓ | [会議室](screens/rooms.md) |
+| `/vouchers` | 金券 | `vouchers/VouchersScreen.tsx` | | | [金券](screens/vouchers.md) |
+| `/vouchers/give` | 金券をわたす | `vouchers/GiveScreen.tsx` | | ✓ | [金券](screens/vouchers.md) |
+| `/vouchers/transfer`（`id`・`direction`） | 受け取りの詳細・受け渡しの詳細 | `vouchers/TransferScreen.tsx` | | | [金券](screens/vouchers.md) |
+| `/vouchers/apply`（`id`） | 申請の詳細 | `vouchers/ApplyScreen.tsx` | ✓ | | [金券](screens/vouchers.md) |
+| `/vouchers/new` | 金券精算申請 | `vouchers/NewApplyScreen.tsx` | ✓ | ✓ | [金券](screens/vouchers.md) |
+| `/vouchers/approvals` | 承認 | `vouchers/ApprovalsScreen.tsx` | | | [金券](screens/vouchers.md) |
+| `/vouchers/judge`（`id`） | 申請の判定 | `vouchers/JudgeScreen.tsx` | ✓ | ✓ | [金券](screens/vouchers.md) |
+| `/vouchers/receipt`（`applyId`・`index`） | 領収書（i / n）。1 枚なら「領収書」 | `vouchers/ReceiptScreen.tsx` | ✓ | | [金券](screens/vouchers.md) |
 
 ルートのファイルは URL と同じ場所にある（例: `/tims/day` → `src/app/(app)/tims/day.tsx`。`/login` だけ `src/app/login.tsx`）。
 ルートはパラメータを確かめ、見出しを付け、画面を出すだけ。パラメータが正しくなければ、何も出さないか「…一覧から開き直してください」と出す。
 
 ## ログインとマイアプリ
+
+画面ごとの項目・操作・イベントと画像: [screens/login.md](screens/login.md)
 
 ```mermaid
 flowchart LR
@@ -119,6 +143,8 @@ flowchart LR
 - 下に版の名前（`v1.0.0（ビルド番号・コミット）`）。デモのときは上に黄色の「デモ: 見本のデータです。…」。
 
 ## 勤怠 TiMS
+
+画面ごとの項目・操作・イベントと画像: [screens/tims.md](screens/tims.md)
 
 ```mermaid
 flowchart LR
@@ -175,14 +201,16 @@ flowchart LR
   「勤務」（出勤・退勤、休憩 4 つまで、休暇。「別の日からコピー」） → 「工数」（プロジェクト・作業内訳・時間・テレワーク・メモ。6 つまで。
   合計と勤務の時間が合っているか） → 「備考」 → 下に「削除」「登録する」。
 - 休暇は申請済みの日だけ選べる。1 日の休暇なら、勤務と工数なしで登録する。
-- ほかの人の日（`emp`）や、承認済みの月は見るだけ。
+- 見るだけになるのは、月の勤務表が申請中・承認済みのとき、見る人の雇用区分が「一般」でほかの人の日（`emp`）のとき、システムの利用開始日より前の日（上に理由を出す）。
+- 「登録する」は確かめを出さずに書く（休憩がなく 6 時間を超えるときだけ「確認」を出す）。下に引くと読み直す（入れている内容は残す）。
 
 ### 申請（`/tims/apply/new`・`/tims/apply/over`・`/tims/apply/[no]`）
 
 - 申請の入力: 種類ごとに日付・時刻・理由（必須）・備考。休暇の申請では休暇の残りも出す。有給は「期間指定」と「日付指定」（日ごとに 1 件）。
   残業は勤務の実績から時刻を入れておく。「申請へ進む」で承認者の確認のシートを出す。
 - 残業一括申請: 選んだ日ごとの残業の時刻と、共通の理由・備考・承認者。日ごとに 1 件ずつ申請し、できなかった日を知らせる（`screens/tims/bulkApply.ts`）。
-- 申請の詳細: 申請の中身と承認の状況。自分の番なら「承認」「却下」、申請者・承認者は「取消」（却下・取消は理由が要る）。
+- 申請の詳細: 申請の中身と承認の状況。自分の番の承認者（申請者でない）には「承認」「却下」、申請者には「取消」、自分が自分の承認者なら「承認」「取消」を出す。その月の勤務表が承認済みなら「取消」は出さない。却下・取消は理由が要る。
+- 申請の入力・残業一括申請・勤務表の申請は、承認者の確認のシートの「申請する」でそのまま出す（もう一度は確かめない）。
 
 ### 承認待ち（タブ）と勤務表の承認（`/tims/member`）
 
@@ -190,6 +218,8 @@ flowchart LR
 - 勤務表の承認: 相手の勤務表（見るだけ）と、下に「承認」のコメントと「却下」「承認」。
 
 ## 給与・賞与明細と住民税の通知書
+
+画面ごとの項目・操作・イベントと画像: [screens/payslip.md](screens/payslip.md)
 
 ```mermaid
 flowchart LR
@@ -202,15 +232,17 @@ flowchart LR
   tax -->|"ファイルを押す"| preview
 ```
 
-- **一覧**: 「年」（今年から 2022 年まで）と「明細」の行（支給日・賞与などの札）。
+- **一覧**: 「年」（今年から 2022 年まで）と「明細」の行（支給日と、「賞与」「SAP賞与」「源泉徴収票」の札。給与と、名前にその字が入っているものには札を出さない）。
 - **閲覧パスワードのシート**: 「パスワード」（「イントラと同じパスワードです。」）・「開く」・「Face ID で開く」（覚えさせていれば、開いたらすぐ試す）。
-  手で入れて開けたら、閉じたあとに「次から Face ID で開きますか？」と聞く。一度開けたら、一覧を閉じるまでは聞かない。
+  手で入れて開けたら、まだ覚えさせておらず、前に「使わない」と答えていない人にだけ、閉じたあとに「次から Face ID で開きますか？」と聞く。一度開けたら、一覧を閉じるまでは聞かない。
 - **明細**: 名前・所属・支給日と差引支給額のカード → 組ごとの項目（給与は勤怠・支給・控除・合計・年間の累計。源泉徴収票は受給者・支払と税額 ほか） →
   「PDF を保存」（見えない Web 画面で会社の帳票を作る。デモにはない）。
 - **住民税の通知書**: 年度（6 月より前は前の年）のファイルの行。押すと端末のプレビュー（開けない種類は共有）で開く。閲覧パスワードは聞かない。
 - 3 つとも目隠しをする。
 
 ## 健康診断
+
+画面ごとの項目・操作・イベントと画像: [screens/health.md](screens/health.md)
 
 ```mermaid
 flowchart LR
@@ -221,18 +253,23 @@ flowchart LR
   result -->|"未予約: 予約登録へ（置き換え）"| reserve
 ```
 
-- **トップ**: 受診年度（2 年以上あるときだけ選ぶ） → 「予約登録」「受診登録」「配偶者受診登録」 → 精算と結果票の注意 → 「お知らせ」（最近の 3 件まで）。
-- **予約登録**: 受診者・所属 → 「予約情報」（状態・健診種別・健診予定日・健診機関種別・健診機関名）。下に「予約登録」、予約済みなら「予約取消」「予約更新」。受診済みなら変えられない。
+- **トップ**: 受診年度（2 年以上あるときだけ選ぶ） → 「予約登録」「受診登録」「配偶者受診登録」 → 精算と結果票の注意 → 「お知らせ」（新しい 5 件を読み、1 年より前のものを除いて 3 件まで）。
+- **予約登録**: 受診者・所属 → 「予約情報」（状態・健診種別・健診予定日・健診機関種別・健診機関名）。下に「予約登録」、予約済みなら「予約取消」「予約更新」。受診済み、または社内精算・結果票の提出が済んでいれば変えられない。
 - **受診登録**: 予約情報（見るだけ） → 「受診情報」（状態・受診日・健診機関）。未予約なら「予約登録へ」。結果票を提出済みなら変えられない。
 - **配偶者受診登録**: 配偶者の名前・受診日・健診機関。精算済みなら変えられない。
-- 4 つとも目隠しをする。登録・更新・取消のあとに知らせのメールを送る（配偶者は送らない）。
+- 4 つとも目隠しをする。予約の登録・更新・取消と、受診の取消のあとに知らせのメールを送る。受診の登録は、受診日か健診機関名が変わったときだけ送る。配偶者は送らない。
+- 3 つの入力の画面は、下に引くと読み直す（健診の行が変わっていなければ入力は残す）。
 
 ## 資格取得者の検索
 
-- 「条件」（取得年度・春・秋・資格名・姓・名） → 「クリア」「検索」 → 結果（件数と、名前・試験・年度の行）。
+画面ごとの項目・操作・イベントと画像: [screens/qualifications.md](screens/qualifications.md)
+
+- 「条件」（取得年度・「春・秋」・資格名・姓・名） → 「クリア」「検索」 → 結果（件数と、名前・試験・年度の行）。
 - 条件を選ぶ前は「条件を選んで「検索」を押してください。」、当てはまらなければ「該当する人はいません。」。
 
 ## Walk the Talk
+
+画面ごとの項目・操作・イベントと画像: [screens/walk.md](screens/walk.md)
 
 ```mermaid
 flowchart LR
@@ -247,11 +284,13 @@ flowchart LR
 
 - **トップ**: 「WTT 基本ポイント」 → 1 日の目標・累計・社員の平均 → いまいる場所の写真と、次の場所までの歩数 → 「今週の歩数を入力」（期間外は「歩数の記録を見る」） → 記録・目標・ランキングの行。
 - **歩数の記録**: 今週の合計・累計・平均・目標と進み具合 → 週ごとの 7 日のます（目標に届いた日は緑）。
-- **歩数入力**: 7 日の歩数の欄。ヘルスケア（ヘルスコネクト）の歩数を、今日までの、手で入れていない日に入れる。期限を過ぎた週は見るだけ。
-- **目標歩数の設定**: 週ごとの 1 日の目標（変更の期限まで）と、基準の目標と係数の表。0 歩は登録できない。
+- **歩数入力**: 7 日の歩数の欄。打てる週では、ヘルスケア（ヘルスコネクト）の今日までの歩数が欄の数より多い日にだけ入れる（打っている欄は変えない）。期限を過ぎた週は見るだけ。
+- **目標歩数の設定**: 週ごとの 1 日の目標（変更の期限まで）と、基準の目標と係数の表。どれかの週が 0 歩か空（期限を過ぎて未設定の週も）なら登録できない。
 - **ランキング**: 「個人」「団体」・絞り込み・自分の順位・更新の時点。1〜3 位はメダルの色。
 
 ## 会議室予約
+
+画面ごとの項目・操作・イベントと画像: [screens/rooms.md](screens/rooms.md)
 
 ```mermaid
 flowchart LR
@@ -283,7 +322,7 @@ flowchart LR
   - 見るだけの会議室（`permission` 1）の列では枠を灰色の点線「閲覧のみ」にし、離すと最後に置けた所へ戻す。
 - 下のバー（枠を選んでいるとき）: 日付・会議室（押すと「会議室を選択」のシート。空き・重複あり・閲覧のみ）・前後にずらす・長さ（30分〜2時間）・「予約する」。
 - 予約のシート: 件名（必須。最近使った件名の札）・種別・「詳細も入力する」・「予約する」。確かめは出さず、できたら下に「予約しました」と「取り消す」を 8 秒出す。
-- 予約を押すと予約の詳細のシート（日時・会議室・主催者・参加者・詳細）。変えられる予約なら「取消」「変更」。
+- 予約を押すと予約の詳細のシート（日時・会議室・主催者・参加者・詳細）。変えられる予約で、まだ終わっていなければ「取消」「変更」。
 - 空き状況と会議室の 1 日では、戻る操作を画面の左の端からだけにする（時間割を右へなぞる指で、前の画面へ戻らないように）。
 
 ### 予約一覧（タブ）・新規予約・予約の変更
@@ -294,6 +333,8 @@ flowchart LR
 - 日付は `RoomRules.days` と祝日の外を選ばせない（`isRoomDay`）。見るだけの会議室は予約の会議室に出さない。
 
 ## 金券
+
+画面ごとの項目・操作・イベントと画像: [screens/vouchers.md](screens/vouchers.md)
 
 ```mermaid
 flowchart LR
@@ -311,16 +352,18 @@ flowchart LR
 ```
 
 - **トップ**: 「所有金券」（合計と有効期限ごと。期限が近いものに札） → 「金券をわたす」「精算申請」 → 「承認」の判定待ちの数 → 「履歴」（下まで送ると続きを読む）。
-- **金券をわたす**: 所有金券（わたしたあとの残り） → 相手ごとに有効期限ごとの金額 → 「相手を追加」（探すシートで何人でも） → メッセージ。下に「N円をわたす」。
+- **金券をわたす**: 所有金券（わたしたあとの残り） → 相手ごとに有効期限ごとの金額 → 「相手を選択」（選んだあとは「相手を追加」。探すシートで何人でも） → メッセージ。下に「N円をわたす」（合計が 0 円のあいだは「わたす」で押せない）。
 - **金券精算申請**: 申請種別 → 基本情報（金券使用額・振込先口座・利用区分・使用日・人数） → リアル/オンライン → 摘要・理由・備考 →
-  領収書（写真を撮る・選ぶ。20 枚まで）と合計金額 → 被配分者（1 人 1 行。左へなぞると外す。「等級で自動振り分け」） → 承認者（変えられる。第１承認者は 3 人まで足せる。最終承認者は外せない）。
-  入力の誤りは Web 版と同じ順・同じ文でまとめて出す。等級を読み込むまで「申請する」は押せない。
+  領収書（写真を撮る・選ぶ。20 枚まで）と合計金額 → 被配分者（1 人 1 行。左へなぞると外す。「等級で自動振り分け」） → 承認者（変えられる。第１承認者は承認ルートから入った人も含めて 3 人まで。最終承認者は外せない）。
+  入力の誤りは Web 版と同じ順・同じ文でまとめて出す。自動振り分けが入っていて被配分者がいるあいだは、等級を読み込むまで「申請する」を押せない（読めなかったら押せて、金額は手で打つ）。
 - **承認**: 「未判定」「判定済み」と、申請者・日付・利用区分・金額・状態の行（下まで送ると続きを読む）。
 - **申請の詳細・申請の判定**: 金券使用額と状態 → 「あなたの判定」「あなたへの配分」 → 申請の中身・領収書・被配分者・承認状況。判定は「判定コメント」と「差し戻し」「承認」。
 - **領収書**: 画像は押すと端末のプレビューで拡大、PDF は「PDF を開く」。2 枚以上なら「前へ」「次へ」。
-- 同僚の金額・等級を出す画面（精算申請・詳細・判定・領収書）は目隠しをする。
+- 精算申請・申請の詳細・判定・領収書は目隠しをする（承認の一覧と、受け取り・受け渡しの詳細はしない）。
 
 ### 人を探すシート
+
+項目・操作・イベントと画像は [screens/sheets.md](screens/sheets.md)。
 
 わたす相手・被配分者・承認者は、探すシート（`SearchField`）で選ぶ。
 
@@ -331,13 +374,16 @@ flowchart LR
 
 ## サインイン・入り直しのシート
 
+画面ごとの項目・操作・イベントと画像: [screens/sheets.md](screens/sheets.md)
+
 | シート | 出るとき | 中身 |
 | --- | --- | --- |
-| ログインし直す（`ReloginSheet`） | EZCraft のログインが切れ、Face ID で入り直せなかった | 「ログインの有効期限が切れました。ログインし直すと、入力中の内容はそのままで続けられます。」・Face ID でログイン・ユーザー名（変えられない）・パスワード・「ログイン」・「ログアウト」 |
+| ログインし直す（`ReloginSheet`） | EZCraft のログインが切れ、Face ID で入り直せなかった | 「ログインの有効期限が切れました。ログインし直すと、入力中の内容はそのままで続けられます。」・Face ID でログイン・ユーザー名（変えられない）・パスワード・「ログイン」・「ログアウト」（「ログアウトすると、入力中の内容は消えます。」） |
 | CoCoToru にサインイン（`RoomsSignInSheet`） | 会議室予約で CoCoToru のサインインが要る | メールアドレスは自動で送り、Microsoft の画面だけを出す。自動で進めないときだけ「メールアドレス」の欄。「サインイン後は、最後の利用から 30 日間はサインインを省略できます。」 |
 | L-Connec+ にサインイン（`VouchersSignInSheet`） | 金券で L-Connec+ のサインインが要る | Microsoft の画面だけを出す（メールアドレスは login_hint で渡す）。失敗したら「もう一度サインイン」 |
 
 閉じると、止まっていた読み込みは「サインインが必要です」と「サインイン」の押し手（入り直しは「いま使えません」と「読み直す」）になる。
+会議室予約の書き込みの途中でサインインのシートを閉じたときは「CoCoToru にサインインしていないため、処理できませんでした。」と出す。
 
 ## 共通の部品
 
@@ -372,9 +418,9 @@ flowchart LR
 | 前の結果を出したまま読み直して失敗 | 前の結果の上に「新しくできませんでした」・その文・「もう一度読み込む」 |
 | サインインが要る（会議室予約・金券） | 「サインインが必要です」・説明・「サインイン」 |
 | 中身がない | `Empty`（「申請はありません」「今後の予約はありません」など） |
-| デモ | 会議室予約・金券は「サンプルデータを表示しています。…」、勤務表は「お知らせ」に「これはデモです。…」、マイアプリは黄色の知らせ |
+| デモ | 会議室予約・金券は「サンプルデータを表示しています。…」（金券の領収書の画面は出さない。わたす・精算申請は読み込んだあと）、勤務表は「お知らせ」に「これはデモです。…」（月の初めの 2 営業日と最後の営業日は締め日のお知らせ）、マイアプリは黄色の知らせ |
 
-下に引くと読み直す画面が多い（入力の画面は引かない）。登録・申請から戻ったら読み直す（`useReloadOnFocus`）。
+下に引くと読み直す画面が多い。入力の画面でも、勤怠実績登録と健康診断の 3 つは引いて読み直せる（入力は残す）。どの画面かはアプリごとの文書の「操作とイベント」。登録・申請から戻ったら読み直す（`useReloadOnFocus`）。
 
 ### 書き込みの確かめと知らせ
 
@@ -382,7 +428,7 @@ flowchart LR
 - 確かめの題は操作の名前（「勤怠実績登録」「会議室予約」「金券精算申請」など）、文は「…します。よろしいですか？」「以下の内容で…しますか？」。
 - 入力の誤りは題を「入力項目エラー」にし、Web 版と同じ文を出す。金券の精算申請は誤りをまとめて「・」で並べる。
 - 書けたか分からないときは「…読み直して、…確かめてください。」と出し、送り直さない。
-- 会議室の予約のシートだけは確かめを出さず、下の知らせから「取り消す」「元に戻す」ができる。
+- 確かめを出さない書き込み: 会議室の予約のシート（下の知らせから「取り消す」「元に戻す」）、勤怠実績登録の「登録する」、勤怠の申請（承認者の確認のシートが確かめを兼ねる）、Walk の歩数の「保存」。勤務表の行を左になぞる「削除」は、できても知らせない。
 
 ### 書きかけ
 
