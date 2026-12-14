@@ -259,6 +259,7 @@ export async function suggestedRoomsUserId(session: Session): Promise<string> {
  * 確かめるまで読まない。メールアドレスは、本人と確かめてから覚える（違うメールアドレスを、次の見込みにしない）
  */
 export async function startRoomsSignIn(session: Session, userId: string): Promise<SignInStart> {
+  if (session.demo) throw new Error(DEMO_NO_SIGN_IN);
   await signingOut;
   await leaveIfNotOwner(session);
   const account = await loadAccount();
@@ -267,6 +268,9 @@ export async function startRoomsSignIn(session: Session, userId: string): Promis
   await saveAccount({ owner: session.username, userId: known, pending: userId.trim() });
   return startSignIn(userId);
 }
+
+/** 審査用のデモでは、サインインのシートは出ない（読み書きはすべて見本）。万一呼ばれても、CoCoToru には何も送らない */
+const DEMO_NO_SIGN_IN = '審査用のデモでは、CoCoToru にサインインしません。';
 
 /** サインインの WebView が CoCoToru の画面に着いたか（着いたら、Microsoft でのサインインが済んだ） */
 export function reachedRooms(url: string): boolean {
@@ -289,6 +293,7 @@ export function allowedFrameInRoomsSignIn(url: string): boolean {
  * （ログアウトを確かめられなければ、次に読む前にもう一度ログアウトする）
  */
 export async function confirmRoomsSignIn(session: Session, userId: string): Promise<void> {
+  if (session.demo) throw new Error(DEMO_NO_SIGN_IN);
   forgetRoomsBase();
   try {
     await finishSignIn(userId);

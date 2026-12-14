@@ -405,7 +405,7 @@ flowchart LR
 | `useKeyboardOverlap`・`revealFocusedInput` | `useKeyboard.ts` | キーボードに隠れる入力欄を見える所へ送る |
 
 `src/components/` の直下には、ほかの部品を置く: `UnavailableView`（つながらない・使えない）・`AppErrorScreen`・`ReloginSheet`・`MyAppRow`・`AppIcon`・
-`GlassButton`（Liquid Glass。使えない・透明度を下げる設定なら塗りの押し手）・`HiddenWebPage`（見えない Web 画面。明細の PDF だけ）。
+`GlassButton`（Liquid Glass。使えない・透明度を下げる設定なら塗りの押し手）・`HiddenWebPage`（見えない Web 画面。明細の PDF だけ。上の枠は開いたページと同じホストの https だけを読み、知らせもそのホストからだけ受け取る。読まない先は端末でも開かない。`components/hiddenPage.ts`）。
 
 ## 共通の決まり
 

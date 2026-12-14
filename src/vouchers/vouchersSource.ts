@@ -410,6 +410,8 @@ export async function expectedEmail(session: Session): Promise<string> {
  * 勤怠の社員の表を読めなかったときは、比べずに残すことはせず、取り消して投げる
  */
 export async function finishVouchersSignIn(session: Session, url: string): Promise<void> {
+  // 審査用のデモでは、サインインのシートは出ない（読み書きはすべて見本）。万一呼ばれても、L-Connec+ には何も送らない
+  if (session.demo) throw new Error('審査用のデモでは、L-Connec+ にサインインしません。');
   await bindAccount(session.username);
   await finishSignIn(session.username, url);
   forgetMyself();

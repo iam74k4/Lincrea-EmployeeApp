@@ -36,7 +36,7 @@ Run lint, typecheck and `npm test` before declaring any task done.
 
 ## Architecture (layers under `src/`)
 
-A folder may import from its own layer and from lower layers, never from a higher one. `src/__tests__/architecture-test.ts` enforces this (and fails on a file placed outside these folders, on runtime import cycles, on a provider folder under `src/server/` imported from anywhere but `api/`, `auth/` or a feature's `*Source.ts`, and on a table name (`'t_...'`) or the `WriteRow` type outside `server/`).
+A folder may import from its own layer and from lower layers, never from a higher one. `src/__tests__/architecture-test.ts` enforces this (and fails on a file placed outside these folders, on runtime import cycles, on a provider folder under `src/server/` imported from anywhere but `server/` itself, `auth/` or a feature's `*Source.ts`, and on a table name (`'t_...'`) or the `WriteRow` type outside `server/`).
 
 | Layer | Folders | What lives there |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Adding an external API (e.g. a new REST API next to EZCraft):
 
 ## Demo mode (App Review)
 
-TestFlight external testing and App Store review need a way into the app, and no EZCraft account can be given to Apple. Signing in with `DEMO_USERNAME` / `DEMO_PASSWORD` (`src/demo/demoAccount.ts`) opens a demo session (`session.demo`): My Apps lists `DEMO_APPS` (`src/demo/demoApps.ts`), and each feature's `*Source.ts` returns in-memory sample data from `src/demo/` instead of calling `api/` (writes change only that sample data). A demo session never calls the server (no login, list, read, write or logout request). When adding a screen or feature that talks to the server, make its `*Source.ts` return sample data for a demo session, and add the app to `DEMO_APPS` if reviewers should see it. Credentials and review notes: `docs/distribution.md`.
+TestFlight external testing and App Store review need a way into the app, and no EZCraft account can be given to Apple. Signing in with `DEMO_USERNAME` / `DEMO_PASSWORD` (`src/demo/demoAccount.ts`) opens a demo session (`session.demo`): My Apps lists `DEMO_APPS` (`src/demo/demoApps.ts`), and each feature's `*Source.ts` returns in-memory sample data from `src/demo/` instead of calling `server/` (writes change only that sample data). A demo session never calls the server (no login, list, read, write or logout request). When adding a screen or feature that talks to the server, make its `*Source.ts` return sample data for a demo session, and add the app to `DEMO_APPS` if reviewers should see it. `src/__tests__/demoNoServer-test.ts` calls every exported `*Source.ts` function that takes a `session` with the demo session and fails if any `server/` function is called. Credentials and review notes: `docs/distribution.md`.
 
 ## Building and distributing (TestFlight via GitHub Actions — no EAS)
 
