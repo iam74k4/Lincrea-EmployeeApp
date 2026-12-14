@@ -8,6 +8,10 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
 3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
 
+## Documentation
+
+`docs/README.md` is the index: `docs/architecture.md` (systems, design decisions, layers, folders), `docs/data-flow.md` (reads and writes, sign-ins, demo mode, what the device keeps, logout), `docs/screens.md` (routes, screen flows, shared UI rules), and the release and device-testing guides. They are written in Japanese and describe the code; this file and the code win when they disagree. When a change alters what they describe (a screen, a flow, what is stored on the device, a connection), update them in the same pull request.
+
 ## Commands
 
 Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).

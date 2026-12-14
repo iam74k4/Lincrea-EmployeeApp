@@ -1,5 +1,8 @@
 # WebView をやめて、RN → EZCraft（ログインのセッション）→ DB にする（設計と段階の作業）
 
+> WebView から RN の画面へ移したときの決めごと・調べ・計画と、その結果の記録（段階 10 の切り替えは 2026-12-09 に済んだ）。
+> いまの全体の形は [architecture.md](architecture.md)、データの流れは [data-flow.md](data-flow.md)、画面は [screens.md](screens.md) を見る。
+
 ## 決めたこと（2026-12-08、所有者）
 
 - WebView をやめ、React Native の画面から **ログインのセッションで、今のページと同じ EZCraft の口**（DB を読む・書く・トランザクション）を呼ぶ。
