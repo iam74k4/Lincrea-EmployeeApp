@@ -9,21 +9,22 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 
 import { projectChoices, projectTerms } from '../../attendance/projectPicker';
 import { workContentChoices } from '../../attendance/workContentPicker';
-import { deleteDay, findProject, loadCopy, loadDay, loadTimsMe, loadUsedProjects, loadWorkContents, saveDay, searchProjects, type DayForm } from '../../attendance/timsSource';
+import { deleteDay, findProject, loadCopy, loadDay, loadUsedProjects, loadWorkContents, saveDay, searchProjects, type DayForm } from '../../attendance/timsSource';
+import { loadTimsMe } from '../../employee/employeeSource';
 import { draftWorkMinutes, EMPTY_LINE, fixedContentOf, hhmm, hm, minutesOf, packBreaks, validateDay, type DayDraft } from '../../attendance/timsRules';
 import { formLabel, isApplyForm, LEAVE_APPLY_FORMS } from '../../apply/applyRules';
 import { Badge, Button, Loaded, Note, Row, Screen, Section, TextArea } from '../../components/ui/kit';
-import { Calendar, dateLabel, nowMinutes, SearchField, SelectField, Sheet, TimeField, TimeRange, type Found } from '../../components/ui/pickers';
+import { Calendar, nowMinutes, SearchField, SelectField, Sheet, TimeField, TimeRange, type Found } from '../../components/ui/pickers';
 import { type LoadFailure, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
 import { SwipeGroup, SwipeToDelete, useSwipeGroup } from '../../components/ui/swipe';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
-import { addDays } from '../../core/calendar';
+import { addDays, dateLabel } from '../../core/calendar';
 import { todayString } from '../../core/clock';
 import { useColors } from '../../core/theme';
 import { assignmentOn } from '../../employee/assignment';
 import type { ProjectLine, UsedProject, WorkApply } from '../../models/attendance';
 import { Icon } from '../../platform/icons';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { statusTone } from './ApplyList';
 import { NewApplySheet, openNewApply } from './NewApplySheet';
@@ -50,13 +51,13 @@ function applyDetail(a: WorkApply): string | undefined {
 }
 
 export function DayScreen({ date, empNo }: { date: string; empNo?: string }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const state = useServerData(
     async (signal) => {
-      const me = await loadTimsMe(session!, today, { signal });
+      const me = await loadTimsMe(session, today, { signal });
       const viewer = { empNo: me.empNo, empClass: assignmentOn(me, today).empClass };
-      const [form, contents] = await Promise.all([loadDay(session!, empNo ?? me.empNo, date, today, viewer, { signal }), loadWorkContents(session!, { signal })]);
+      const [form, contents] = await Promise.all([loadDay(session, empNo ?? me.empNo, date, today, viewer, { signal }), loadWorkContents(session, { signal })]);
       return { form, contents };
     },
     [session, date, empNo, today],
@@ -115,7 +116,7 @@ function DayEditor({
   onEditing: (editing: boolean) => void;
 }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const withSession = useWithSession();
   const { busy, run, guard } = useWrite();
   const [initial] = useState<DayDraft>(() => ({ ...form.draft, lines: form.draft.lines.length > 0 ? form.draft.lines : [{ ...EMPTY_LINE }] }));
@@ -189,7 +190,7 @@ function DayEditor({
   const search = useCallback(
     async (text: string, signal: AbortSignal): Promise<Found<PickedProject>[]> => {
       const terms = projectTerms(text);
-      used.current ??= withSession(() => loadUsedProjects(session!, form.person.empNo, form.date)).catch(() => {
+      used.current ??= withSession(() => loadUsedProjects(session, form.person.empNo, form.date)).catch(() => {
         used.current = null;
         return [];
       });
@@ -197,8 +198,8 @@ function DayEditor({
       const no = terms.length === 1 ? terms[0].find((s) => /^\d+$/.test(s)) : undefined;
       const [usedList, list, hit] = await Promise.all([
         used.current,
-        withSession(() => searchProjects(session!, terms, form.date, { signal })),
-        no ? withSession(() => findProject(session!, no, form.date, { signal })) : null,
+        withSession(() => searchProjects(session, terms, form.date, { signal })),
+        no ? withSession(() => findProject(session, no, form.date, { signal })) : null,
       ]);
       const found = hit && !list.some((p) => p.no === hit.no) ? [hit, ...list] : list;
       return projectChoices(found, usedList, terms, form.date).map((c) => ({
@@ -219,7 +220,7 @@ function DayEditor({
     if (!fullDay && draft.breaks.every((b) => !b.from) && work > 360) {
       if (!(await confirm('確認', '休憩時間が入力されていません。このまま登録しますか？', '登録する'))) return;
     }
-    const ok = await run('勤怠実績登録', () => saveDay(session!, form, draft));
+    const ok = await run('勤怠実績登録', () => saveDay(session, form, draft));
     if (!ok) return;
     await notify('勤怠実績登録', '登録しました');
     leave();
@@ -227,7 +228,7 @@ function DayEditor({
 
   const remove = async () => {
     if (!(await confirm('勤怠実績登録', `${dateLabel(form.date)} の登録を削除します。よろしいですか？`, '削除', true))) return;
-    const ok = await run('勤怠実績登録', () => deleteDay(session!, form));
+    const ok = await run('勤怠実績登録', () => deleteDay(session, form));
     if (!ok) return;
     await notify('勤怠実績登録', '削除しました');
     leave();
@@ -243,7 +244,7 @@ function DayEditor({
   const copy = async (from: string) => {
     let empty = false;
     await run('別の日からコピー', async () => {
-      const next = await loadCopy(session!, form.person.empNo, from, form.date, d);
+      const next = await loadCopy(session, form.person.empNo, from, form.date, d);
       if (!next.start && !next.end && next.lines.length === 0) {
         empty = true;
         return;

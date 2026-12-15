@@ -13,19 +13,10 @@ import { Button, OnGlass } from './kit';
 import { useKeyboardOverlap } from './useKeyboard';
 import { Icon } from '../../platform/icons';
 import { MODAL_REPORTS_DISMISS } from '../../platform/modal';
+import { dateLabel, WEEKDAYS } from '../../core/calendar';
 import { japanTime, todayString } from '../../core/clock';
 import { matchesWords } from '../../core/text';
 import { sizes, useColors } from '../../core/theme';
-
-const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
-
-/** 'YYYY-MM-DD' を「2026/12/09(水)」にする */
-export function dateLabel(date: string): string {
-  if (!date) return '';
-  const [y, m, d] = date.split('-').map(Number);
-  const w = new Date(y, m - 1, d).getDay();
-  return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}(${WEEK[w]})`;
-}
 
 function iso(y: number, m0: number, d: number): string {
   const dt = new Date(y, m0, d);
@@ -364,7 +355,7 @@ export function Calendar({
         </Pressable>
       </View>
       <View style={styles.week}>
-        {WEEK.map((w, i) => (
+        {WEEKDAYS.map((w, i) => (
           <Text key={w} style={[styles.weekDay, { color: i === 0 ? c.danger : i === 6 ? c.accent : c.textSecondary }]}>
             {w}
           </Text>

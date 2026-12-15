@@ -10,7 +10,7 @@ import { notify, useWrite } from '../../components/ui/useWrite';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import type { WalkGoal } from '../../models/walk';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { BONUS_TABLE, canChangeGoal, comma, GOAL_MAX, STANDARD_GOAL, stepsOfText, WALK_WEEKS } from '../../walk/walkRules';
 import { loadWalkGoals, saveGoals } from '../../walk/walkSource';
 import { shortDate } from './WalkCalendarScreen';
@@ -18,8 +18,8 @@ import { shortDate } from './WalkCalendarScreen';
 const ZERO = '目標歩数0歩は登録できません';
 
 export function WalkGoalScreen() {
-  const { session } = useSession();
-  const data = useServerData((signal) => loadWalkGoals(session!, { signal }), [session]);
+  const session = useSignedInSession();
+  const data = useServerData((signal) => loadWalkGoals(session, { signal }), [session]);
   if (data.data) return <Goals goals={data.data} />;
   return (
     <Screen>
@@ -31,7 +31,7 @@ export function WalkGoalScreen() {
 }
 
 function Goals({ goals }: { goals: WalkGoal[] }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const now = new Date();
   const [values, setValues] = useState(() => WALK_WEEKS.map((w) => {
     const g = goals.find((x) => x.week === w.week);
@@ -44,7 +44,6 @@ function Goals({ goals }: { goals: WalkGoal[] }) {
   const anyOpen = WALK_WEEKS.some((w) => canChangeGoal(w, now));
 
   const save = async () => {
-    if (!session) return;
     const steps = values.map((v) => stepsOfText(v, GOAL_MAX));
     if (steps.some((s) => s === 0)) {
       Alert.alert('入力エラー', ZERO);

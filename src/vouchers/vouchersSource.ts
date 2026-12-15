@@ -10,7 +10,7 @@
 // 審査用のデモは、見本だけを変える（サーバーには何も送らない）。
 // 社員を選ぶときのかなは、EZCraft（勤怠 TiMS）の社員の表から、社員番号で引く（L-Connec+ の社員の一覧には、かながない）。
 // 被配分者をまとめて選ぶ組織（本部・ブロック・チーム）も、EZCraft（勤怠 TiMS）の組織の木と社員の所属から作る。
-import { loadTimsMe, NotInTimsError } from '../attendance/timsSource';
+import { loadTimsMe, NotInTimsError } from '../employee/employeeSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import {
@@ -48,7 +48,6 @@ import type {
   VoucherTransfer,
   VoucherUnit,
 } from '../models/vouchers';
-import { clearCookies } from '../platform/cookies';
 import { openFile, readBytes, saveIncomingBytes } from '../platform/files';
 import type { PickedPhoto } from '../platform/photos';
 import { fetchEmployeeRanks } from '../server/ezcraft/ranks';
@@ -76,6 +75,7 @@ import {
 import { searchPeople, searchUnits, type UnitFound } from './peopleSearch';
 import { asksOnline, needsDateReason, needsSoloReason } from './voucherRules';
 import { requestVouchersSignIn, settleVouchersSignIn, vouchersSignInSettled } from './vouchersSignIn';
+import type { LinkedAccount } from '../session/linkedAccounts';
 
 type Options = { signal?: AbortSignal };
 
@@ -433,29 +433,37 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
 }
 
 /**
- * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた自分と社員のかな・等級・組織を忘れ、出していたシートを閉じる。
- * 使う人がログアウトしたときは、L-Connec+ からもサインアウトする（更新用のトークンを取り消して消す。Cognito と Microsoft の画面の
- * クッキーは、会議室予約のログアウトと一緒に、端末のクッキーごと消える）。ログインが切れて戻るときは残す（同じ人が入り直したら使う）
+ * EZCraft からログアウトしたとき（src/session/linkedAccounts.ts の signOutAccounts）: 覚えていた自分と社員のかな・等級・組織を忘れ、
+ * 出していたシートを閉じる。使う人がログアウトしたときは、L-Connec+ からもサインアウトする（更新用のトークンを取り消して消す。
+ * Cognito と Microsoft の画面のクッキーは、そのあと session/ が端末のクッキーごと消す）。ログインが切れて戻るときは残す（同じ人が入り直したら使う）
  */
-export function forgetVouchers(options: { byUser: boolean }): void {
+export async function forgetVouchers(options: { byUser: boolean }): Promise<void> {
   settleVouchersSignIn('cancel');
   readings = null;
   ranks = null;
   units = null;
   forgetMyself();
   forgetAwsKeys();
-  if (options.byUser) void signOut();
+  if (options.byUser) await signOut();
 }
 
 /**
- * アプリにログインする前に呼ぶ（src/session/SessionContext.tsx の prepareLogin）。この端末の L-Connec+ のサインインが別の人のもの
- * （ログアウトせずにログインが切れた）なら、取り消して消し、端末のクッキー（Cognito と Microsoft のサインインの記録）もすべて消す
+ * アプリにログインする前（src/session/linkedAccounts.ts の prepareAccounts）。この端末の L-Connec+ のサインインが別の人のもの
+ * （ログアウトせずにログインが切れた）なら、取り消して消し、端末のクッキー（Cognito と Microsoft のサインインの記録）もすべて消してもらう
  */
-export async function vouchersBeforeLogin(username: string): Promise<void> {
+async function vouchersBeforeLogin(username: string): Promise<boolean> {
   const owner = await signedInOwner();
-  if (owner === null || owner === username) return;
+  if (owner === null || owner === username) return false;
   forgetMyself();
   forgetAwsKeys();
   await signOut();
-  await clearCookies();
+  return true;
 }
+
+/** アプリのログイン・ログアウトに合わせた、L-Connec+ のサインインの始末（つなぐのは app/_layout.tsx） */
+export const vouchersAccount: LinkedAccount = {
+  beforeLogin: vouchersBeforeLogin,
+  signOut: (byUser) => forgetVouchers({ byUser }),
+  // 更新用のトークンは signOut で消してある（端末のクッキーには残らない）
+  cookiesCleared: async () => {},
+};

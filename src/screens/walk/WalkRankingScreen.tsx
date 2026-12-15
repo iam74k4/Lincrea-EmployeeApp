@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { CardList, Empty, Field, Loaded, Note, Row, Section, Segmented } from '../../components/ui/kit';
 import { useServerData } from '../../components/ui/useServerData';
 import { useColors } from '../../core/theme';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { comma, updatedLabel } from '../../walk/walkRules';
 import { loadPersonRanking, loadRankingUpdated, loadTeamRanking } from '../../walk/walkSource';
 
@@ -20,16 +20,16 @@ const TABS = [
 type RankLine = { key: string; rank: number; label: string; value: string; detail: string; mine?: boolean };
 
 export function WalkRankingScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const [tab, setTab] = useState<Tab>('person');
   const [query, setQuery] = useState('');
 
-  const updated = useServerData((signal) => loadRankingUpdated(session!, { signal }).then((date) => ({ date })), [session]);
+  const updated = useServerData((signal) => loadRankingUpdated(session, { signal }).then((date) => ({ date })), [session]);
   const list = useServerData(
     async (signal) =>
       tab === 'person'
-        ? { tab, rows: (await loadPersonRanking(session!, query, { signal })).map((r): RankLine => ({ key: `${r.rank}-${r.name}`, rank: r.rank, label: r.mine ? `${r.name}（あなた）` : r.name, value: `${comma(Math.ceil(r.point))}pt`, detail: [`${comma(r.totalSteps)}歩`, r.base, r.team].filter(Boolean).join('・'), mine: r.mine })) }
-        : { tab, rows: (await loadTeamRanking(session!, query, { signal })).map((r): RankLine => ({ key: `${r.rank}-${r.team}`, rank: r.rank, label: r.team, value: `平均 ${comma(Math.ceil(r.averagePoint))}pt`, detail: `合計 ${comma(r.totalSteps)}歩` })) },
+        ? { tab, rows: (await loadPersonRanking(session, query, { signal })).map((r): RankLine => ({ key: `${r.rank}-${r.name}`, rank: r.rank, label: r.mine ? `${r.name}（あなた）` : r.name, value: `${comma(Math.ceil(r.point))}pt`, detail: [`${comma(r.totalSteps)}歩`, r.base, r.team].filter(Boolean).join('・'), mine: r.mine })) }
+        : { tab, rows: (await loadTeamRanking(session, query, { signal })).map((r): RankLine => ({ key: `${r.rank}-${r.team}`, rank: r.rank, label: r.team, value: `平均 ${comma(Math.ceil(r.averagePoint))}pt`, detail: `合計 ${comma(r.totalSteps)}歩` })) },
     [session, tab, query],
   );
   const { refresh: refreshUpdated } = updated;

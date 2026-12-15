@@ -2,17 +2,17 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import { bulkApprove, loadPending } from '../../approval/approvalSource';
-import { loadTimsMe } from '../../attendance/timsSource';
+import { loadTimsMe } from '../../employee/employeeSource';
 import { Button, Empty, Field, Loaded, Note, Section, SwitchRow } from '../../components/ui/kit';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { todayString } from '../../core/clock';
 import type { PendingItem } from '../../models/attendance';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { applyKey, ApplyList, type ApplySelection } from './ApplyList';
 
 export function ApprovalScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const [withApproved, setWithApproved] = useState(false);
   const [query, setQuery] = useState('');
@@ -20,8 +20,8 @@ export function ApprovalScreen() {
   const { busy, run, guard } = useWrite();
   const state = useServerData(
     async (signal) => {
-      const me = await loadTimsMe(session!, today, { signal });
-      return { me, items: await loadPending(session!, me, withApproved, query, { signal }) };
+      const me = await loadTimsMe(session, today, { signal });
+      return { me, items: await loadPending(session, me, withApproved, query, { signal }) };
     },
     [session, today, withApproved, query],
   );
@@ -49,7 +49,7 @@ export function ApprovalScreen() {
     if (!(await confirm('一括承認', `${picked.length}件の申請書を一括承認します。よろしいですか？`, '承認'))) return;
     let result: { approved: number; unsentMails: number } | null = null;
     const ok = await run('一括承認', async () => {
-      result = await bulkApprove(session!, picked, state.data!.me);
+      result = await bulkApprove(session, picked, state.data!.me);
     });
     if (!ok || !result) return;
     const r: { approved: number; unsentMails: number } = result;

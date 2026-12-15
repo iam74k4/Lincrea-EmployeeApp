@@ -2,6 +2,8 @@
 //
 // ① 色: 端末のライト / ダークに合わせて、ヘッダーや背景の色（ナビゲーションのテーマ）を切り替える。
 // ② 画面の組: ログインしているかどうかで、見せる画面の組を切り替える。
+// ③ ほかのサービス: アプリのログイン・ログアウトに合わせて始末する、会議室予約（CoCoToru）と金券（L-Connec+）のサインインをつなぐ
+//    （src/session/linkedAccounts.ts。session/ は、どの機能があるかを知らない）。
 //
 //   ログインしていない → login だけ
 //   ログインしている   → (app) の中（マイアプリ一覧、アプリの起動）だけ
@@ -17,7 +19,13 @@ import { setStatusBarStyle, StatusBar } from 'expo-status-bar';
 
 import { AppErrorScreen } from '../components/AppErrorScreen';
 import { SessionProvider, useSession } from '../session/SessionContext';
+import { linkAccounts } from '../session/linkedAccounts';
+import { roomsAccount } from '../rooms/roomsSource';
+import { vouchersAccount } from '../vouchers/vouchersSource';
 import { useColors } from '../core/theme';
+
+// ③ 起動したときに一度だけ（ログイン画面の prepareLogin より前に）
+linkAccounts([roomsAccount, vouchersAccount]);
 
 /** 画面を描く途中で思わぬエラーが起きても、アプリごと落ちずに「もう一度試す」を出す（src/components/AppErrorScreen.tsx） */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {

@@ -47,13 +47,14 @@ import {
   startMonthApply,
   takeMonthApplyNo,
 } from '../server/ezcraft/tims/month';
-import { CanceledError, describeError, SessionExpiredError } from '../server/http';
+import { describeError, SessionExpiredError } from '../server/http';
 import { TIMS_ATTENDANCE, TIMS_DAY } from '../server/ezcraft/screens';
 import { inTransaction, type Writer } from '../server/ezcraft/session/write';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import * as demo from '../demo/demoAttendance';
 import { assignmentOn } from '../employee/assignment';
+import { findTimsMe, loadTimsMe, NotInTimsError } from '../employee/employeeSource';
 import type { Approver } from '../models/employee';
 import type { AttendanceMonth, DayRecord, LeaveBalance, MonthDayFill, MonthWork, TimsPerson, UsedProject, WorkApply } from '../models/attendance';
 import { requestMail } from '../apply/applyRules';
@@ -103,58 +104,9 @@ export type { Project, WorkContent };
 /** 勤務表を見る人（自分か、承認する上司） */
 export type Viewer = { empNo: string; empClass: string };
 
-/** 勤怠の社員の表に、ログインした人がいない */
-export class NotInTimsError extends Error {
-  constructor() {
-    super('勤怠の社員の情報が見つかりませんでした。管理者に問い合わせてください。');
-  }
-}
-
-/**
- * ログインした人を、ログインのあいだ日ごとに覚える（勤怠の画面は開くたび・戻るたびに読むので、2回目から待たない）。
- * セッションごとに持つので、ログアウトしてほかの人が入っても混ざらない
- */
-const meCache = new WeakMap<Session, Map<string, Promise<TimsPerson | null>>>();
-
-function cachedMe(session: Session, today: string): Promise<TimsPerson | null> {
-  let byDay = meCache.get(session);
-  if (!byDay) meCache.set(session, (byDay = new Map()));
-  let me = byDay.get(today);
-  if (!me) {
-    // 画面を閉じても読み終える（ほかの画面も同じ結果を待つので、取り消さない）
-    me = fetchTimsPerson(session.username, today, TIMS_ATTENDANCE);
-    byDay.set(today, me);
-    const days = byDay;
-    me.then(
-      (p) => (p ? undefined : days.delete(today)),
-      () => days.delete(today),
-    );
-  }
-  return me;
-}
-
-/** 画面を閉じたら待つのをやめる（読み取りは続ける） */
-function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return p;
-  if (signal.aborted) return Promise.reject(new CanceledError());
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(new CanceledError());
-    signal.addEventListener('abort', stop, { once: true });
-    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
-}
-
-/** 勤怠の社員を読む。自分なら覚えた物を使う */
+/** 勤怠の社員を読む。自分なら覚えた物を使う（src/employee/employeeSource.ts） */
 function personOf(session: Session, empNo: string, today: string, screen: Parameters<typeof fetchTimsPerson>[2], options: { signal?: AbortSignal }): Promise<TimsPerson | null> {
-  return empNo === session.username ? untilAborted(cachedMe(session, today), options.signal) : fetchTimsPerson(empNo, today, screen, options);
-}
-
-/** ログインした人（勤怠の社員） */
-export async function loadTimsMe(session: Session, today: string, options: { signal?: AbortSignal } = {}): Promise<TimsPerson> {
-  if (session.demo) return demo.DEMO_TIMS_PERSON;
-  const me = await untilAborted(cachedMe(session, today), options.signal);
-  if (!me) throw new NotInTimsError();
-  return me;
+  return empNo === session.username ? findTimsMe(session, today, options) : fetchTimsPerson(empNo, today, screen, options);
 }
 
 /** 勤務表の月（ページの getWorkCalender）。empNo が自分でなければ、承認する人として読む */
@@ -555,7 +507,7 @@ export async function applyMonth(session: Session, month: AttendanceMonth, first
   const empNo = person.empNo;
   const ym = month.month;
   if (!isMonthOpen(month.summary.status)) throw new DayRuleError(`既に ${month.summary.status.slice(0, 2)} されています`);
-  if (month.days.some((d) => d.label.includes('未登録'))) throw new DayRuleError('未登録の日があります');
+  if (month.days.some((d) => d.unregistered)) throw new DayRuleError('未登録の日があります');
   const screen = TIMS_ATTENDANCE;
   const stamp = nowStamp(now);
   const today = dashed(stamp.date);

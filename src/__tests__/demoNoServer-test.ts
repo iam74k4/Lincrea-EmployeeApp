@@ -127,7 +127,7 @@ test('本物のセッションなら、同じしかけでサーバーの関数�
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { loadRoomsBase } = require('../rooms/roomsSource') as typeof import('../rooms/roomsSource');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { loadTimsMe } = require('../attendance/timsSource') as typeof import('../attendance/timsSource');
+  const { loadTimsMe } = require('../employee/employeeSource') as typeof import('../employee/employeeSource');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { loadVoucherHome } = require('../vouchers/vouchersSource') as typeof import('../vouchers/vouchersSource');
   for (const run of [

@@ -8,17 +8,17 @@ import { Button, Empty, Loaded, Row, Screen, Section } from '../../components/ui
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
 import { sizes, useColors } from '../../core/theme';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { arrivalText, comma, currentWalkWeek, rankingClosed } from '../../walk/walkRules';
 import { loadArrivalImage, loadWalkHome, NotAWalkerError } from '../../walk/walkSource';
 
 export function WalkHomeScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
   const home = useServerData(
     async (signal) => {
       try {
-        return { found: await loadWalkHome(session!, todayString(), { signal }) };
+        return { found: await loadWalkHome(session, todayString(), { signal }) };
       } catch (e) {
         if (e instanceof NotAWalkerError) return { found: null };
         throw e;
@@ -34,7 +34,7 @@ export function WalkHomeScreen() {
   // 写真は、いまいる所の印ごとに持つ（印が変わったら、前の写真は出さない）
   const [shot, setShot] = useState<{ code: string; uri: string | null } | null>(null);
   useEffect(() => {
-    if (!session || !code) return;
+    if (!code) return;
     const controller = new AbortController();
     // 読めなかったときは写真を出さない（止めたあとの結果は捨てる）
     loadArrivalImage(session, code, { signal: controller.signal }).then(

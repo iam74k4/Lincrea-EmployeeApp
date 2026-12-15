@@ -18,7 +18,7 @@ import { loadRoomDay } from '../../rooms/roomsSource';
 import { useDayActions } from './DayActions';
 import { DayGrid, gridHint } from './DayGrid';
 import { DayBar, RoomsLoaded, RoomsNote, useBelowHeader, useMinuteClock, useRoomsBase } from './roomParts';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 
 /** 日を変えて読み込んでいるあいだに、時間割へ渡す空の予約（時間割は残し、読み込み中を出す） */
 const PENDING: Reservation[] = [];
@@ -41,7 +41,7 @@ export function RoomDayScreen({ roomId, date: initialDate, change }: { roomId: s
 
 function RoomDay({ room, siteName, rules, initialDate, change }: { room: Room; siteName: string; rules: RoomRules; initialDate?: string; change?: string }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const clock = useMinuteClock();
   const today = todayString(clock);
   const below = useBelowHeader();
@@ -50,7 +50,7 @@ function RoomDay({ room, siteName, rules, initialDate, change }: { room: Room; s
   const [date, setDate] = useState(() =>
     initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? roomDayFrom(initialDate, rules) : firstRoomDay(today, rules, clock),
   );
-  const day = useServerData((signal) => loadRoomDay(session!, room.id, date, { signal }), [session, room.id, date]);
+  const day = useServerData((signal) => loadRoomDay(session, room.id, date, { signal }), [session, room.id, date]);
   useReloadOnFocus(day.reload);
   const now = nowOn(date, today, clock);
   // 見るだけの会議室・過ぎた日・予約できる期間より先の日・今日の予約できる時間が残っていないときは、予約できない

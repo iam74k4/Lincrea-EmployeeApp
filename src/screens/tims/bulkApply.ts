@@ -1,6 +1,6 @@
 // 1 日 1 件の申請をまとめて出すときの、出し方と知らせ方（まとめて残業申請・飛び飛びの日の有給で同じ）。出す処理は src/apply/applySource.ts の submitApplies。
 import type { BulkResult } from '../../apply/applySource';
-import { dateLabel } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { notify } from '../../components/ui/useWrite';
 
 /** 'YYYY-MM-DD' → 「12/08(火)」 */

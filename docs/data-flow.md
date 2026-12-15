@@ -438,17 +438,17 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  subgraph out["使う人がログアウトを押す（SessionContext.signOut byUser）"]
+  subgraph out["使う人がログアウトを押す（SessionContext.signOut byUser → linkedAccounts.signOutAccounts）"]
     o1["メモリのトークン・CSRF の札・表の定義を捨てる"] --> o2["明細を閉じる・受け取ったファイルを消す"]
     o2 --> o3["勤怠登録の通知の予約と控え・マイアプリの控えを消す"]
     o3 --> o4["明細のパスワードを消す（Face ID のログインの鍵は残す）"]
     o4 --> o5["CoCoToru・Microsoft からログアウトし、確かめる"]
     o5 --> o6["L-Connec+ の更新用のトークンを取り消して消す"]
-    o6 --> o7["端末のクッキーをすべて消す"]
+    o6 --> o7["両方が済んだら、端末のクッキーをすべて消す（1 回だけ）"]
     o7 --> o8["ログイン画面へ"]
   end
-  subgraph pre["次の人がログインする前（prepareLogin）"]
-    p1{"CoCoToru・L-Connec+ のサインインが<br/>別の人のもの？"} -->|はい| p2["取り消して、端末のクッキーをすべて消す"]
+  subgraph pre["次の人がログインする前（prepareLogin → linkedAccounts.prepareAccounts）"]
+    p1{"CoCoToru・L-Connec+ のサインインが<br/>別の人のもの？"} -->|はい| p2["取り消して、端末のクッキーをすべて消す（1 回だけ）"]
     p1 -->|いいえ| p3["そのまま"]
     p2 --> p4["ログインを始める"]
     p3 --> p4
@@ -457,6 +457,9 @@ flowchart TD
 
 - ログインが切れて戻るとき（使う人が押していない）は、明細のパスワードも CoCoToru・L-Connec+ のサインインも残す
   （入り直しのシートの「ログアウト」は例外で、CoCoToru・L-Connec+ からは出る）。
+- 端末のクッキーを消すのは [src/session/linkedAccounts.ts](../src/session/linkedAccounts.ts) だけ。会議室予約（`roomsAccount`）と金券（`vouchersAccount`）は、
+  ログインの前・ログアウトのときにすることと、クッキーが消えたときにすることを渡すだけで、クッキーは消さない。つなぐのは `app/_layout.tsx`
+  （`session/` は、どの機能があるかを知らない）。ログアウトのあとは、各サービスのサインアウトとクッキーの消去が済むまで、次の人のログインと CoCoToru の読み込みを待たせる。
 - クッキーを消せなかったときは、`rooms.account` を残し、CoCoToru からのログアウトを確かめるまで、新しい人のために CoCoToru を読まない。
 - サーバー側の EZCraft のログインは、Web 版と同じ `GET /logout` で終わらせる（電波がなくても待たせない。5 秒まで）。
 

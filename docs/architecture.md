@@ -84,7 +84,7 @@ flowchart LR
 | 書き込みは送り直さない | 送ったあとに返事が来なかったら、2 回書くおそれがあるので送り直さず「読み直して確かめて」と出す | [data-flow.md](data-flow.md#書き込みの流れ) |
 | 日本の時刻 | 「今日」「いま」とサーバーへ書く日時は、端末の時間帯によらず日本の時刻（[core/clock.ts](../src/core/clock.ts)）。歩数だけは端末の日 | AGENTS.md |
 | 端末の違いは 1 か所 | 画面やデータのファイルに `Platform.OS` の分岐や `{ ios, android }` を書かない。違いは `platform/` などの小さな部品 1 つに閉じ込める | 下の「端末ごとの違い」 |
-| 端末は人の手を渡る | ログアウトで、CoCoToru・L-Connec+ のサインインも取り消し、端末のクッキーをすべて消す。別の人がログインする前にも消す | [data-flow.md](data-flow.md#ログアウトと別の人のログイン) |
+| 端末は人の手を渡る | ログアウトで、CoCoToru・L-Connec+ のサインインも取り消し、端末のクッキーをすべて消す。別の人がログインする前にも消す。クッキーを消すのは `session/linkedAccounts.ts` だけ（各サービスのサインアウトのあとに 1 回）で、つなぐサービスは `app/_layout.tsx` が決める | [data-flow.md](data-flow.md#ログアウトと別の人のログイン) |
 | 依存は増やさない | 依存はどれも、署名の鍵のある配布のビルドの中で動く。Expo の部品か、自分の数行で済むなら足さない | AGENTS.md の Rules |
 
 ## 技術の組み合わせ
@@ -172,20 +172,20 @@ LincreaApp/
     ├── attendance/      4 勤怠 TiMS の勤務表・日の登録・工数・勤怠登録の通知
     ├── apply/           4 勤怠の申請（7 種類）
     ├── approval/        4 勤怠の承認
-    ├── employee/        4 その日の所属・承認者の決め方
+    ├── employee/        4 ログインした人（勤怠の社員。employeeSource.ts）・その日の所属・承認者の決め方
     ├── payslip/         4 給与・賞与明細・源泉徴収票・住民税の通知書
     ├── health/          4 健康診断
     ├── qualifications/  4 資格取得者の検索
     ├── walk/            4 Walk the Talk
     ├── rooms/           4 会議室予約（CoCoToru）
     ├── vouchers/        4 金券（L-Connec+）
-    ├── session/         4 いまログインしているか・ログインが切れたときの入り直し
+    ├── session/         4 いまログインしているか・ログインが切れたときの入り直し・ほかのサービスのサインインの始末（linkedAccounts.ts）
     ├── demo/            4 審査用のデモ（見本のデータ）
     ├── auth/            3 ログイン・Face ID・資格情報の保存
     ├── server/          2 通信（http.ts・ezcraft/・cocotoru/・lconnect/・microsoftSignIn.ts）
     ├── models/          1 相手に依存しない型
     ├── platform/        1 端末ごとの部品の包み
-    ├── core/            1 つなぎ先・時計・暦・文字・テーマ・版の名前・シートを出す頼み（sheetRequest）
+    ├── core/            1 つなぎ先・時計・暦（日付の書き方・日本の祝日も）・文字・テーマ・版の名前・シートを出す頼み（sheetRequest）
     ├── shims/           1 Metro で差し替える部品
     └── __tests__/       単体テスト（*-test.ts）
 ```

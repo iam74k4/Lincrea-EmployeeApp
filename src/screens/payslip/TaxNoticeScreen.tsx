@@ -10,15 +10,15 @@ import type { TaxNoticeFile } from '../../models/payslip';
 import { taxNoticeTitle } from '../../payslip/payslipRules';
 import { loadTaxNotice, taxNoticeYear } from '../../payslip/payslipSource';
 import { fileName, mimeFor, openFile, saveIncoming } from '../../platform/files';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 
 export function TaxNoticeScreen() {
   usePrivacyScreen('tax-notice');
-  const { session } = useSession();
+  const session = useSignedInSession();
   const year = taxNoticeYear(todayString());
   // 通知書がない（null）と、読み込み中（data が null）を分けるため、包んで持つ
-  const notice = useServerData(async (signal) => ({ files: await loadTaxNotice(session!, year, { signal }) }), [session, year]);
+  const notice = useServerData(async (signal) => ({ files: await loadTaxNotice(session, year, { signal }) }), [session, year]);
   const [opening, setOpening] = useState<string | null>(null);
 
   const open = async (f: TaxNoticeFile) => {

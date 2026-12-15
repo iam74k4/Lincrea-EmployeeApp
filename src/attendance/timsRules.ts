@@ -4,8 +4,7 @@
 // （行番号は private/screens/L_Tims__frmAttendance.js と private/specs/tims-attendance.md の節）。
 // ページの計算に誤りがあると分かっている所（private/specs の U-xx）は、直したかどうかを書いた。
 import type { CalendarDay, CompDayGrant, DayRecord, DayTone, Furikyu, MonthTotals, ProjectLine, Span, SpecialSchedule, TimsNotice, WorkApply } from '../models/attendance';
-import { addDays, addMonths, dateOf, daysOfMonth, dowOf, fiscalYearOf, isSunday, monthEnd, shiftMonth, slash } from '../core/calendar';
-import { isNationalHoliday } from './attendanceSchedule';
+import { addDays, addMonths, dateOf, daysOfMonth, dowOf, fiscalYearOf, isNationalHoliday, isSunday, monthEnd, shiftMonth, slash } from '../core/calendar';
 
 // ---------------------------------------------------------------- 日付と時刻
 
@@ -49,7 +48,7 @@ export function minutesOf(text: string): number {
  */
 export function isOffDay(day: string, companyHolidays: ReadonlySet<string>): boolean {
   const d = dateOf(day);
-  return d.getDay() === 0 || d.getDay() === 6 || isNationalHoliday(d) || companyHolidays.has(day);
+  return d.getDay() === 0 || d.getDay() === 6 || isNationalHoliday(day) || companyHolidays.has(day);
 }
 
 /** 所定の勤務時間（分）。ページの baseTime（雇用区分の時短で変わる） */
@@ -444,6 +443,8 @@ export function calendarDaysOf(input: MonthInput): CalendarDay[] {
     let label: string;
     let tone: DayTone;
     let hint = '';
+    // 登録が要るのに、まだの日（平日の未登録と、休日の振出の未登録）。勤務表の未登録の日数と、勤怠登録の通知に使う
+    let unregistered = false;
     if (offDay || spOffDay) {
       tone = offDay ? 'off' : 'spOff';
       if (furi) {
@@ -451,6 +452,7 @@ export function calendarDaysOf(input: MonthInput): CalendarDay[] {
         label = asWeekday ? weekdayLabel(record) + '（振出）' : '未登録（振出）';
         hint = `振休先： ${slash(furi.from)}`;
         if (!asWeekday) tone = 'none';
+        unregistered = !asWeekday;
       } else if (registered) {
         label = '休日出勤';
         tone = 'holidayWork';
@@ -460,6 +462,7 @@ export function calendarDaysOf(input: MonthInput): CalendarDay[] {
     } else if (!registered) {
       label = '未登録';
       tone = 'none';
+      unregistered = true;
     } else {
       label = weekdayLabel(record);
       tone = record?.isHolidayWork ? 'holidayWork' : (record?.overMinutes ?? 0) > 0 ? 'over' : record?.leave1 ? 'leave' : 'normal';
@@ -481,10 +484,12 @@ export function calendarDaysOf(input: MonthInput): CalendarDay[] {
     if (retired) {
       label = '退職';
       tone = 'retired';
+      unregistered = false;
     }
     if (isAbsenceType(workType)) {
       label = workType;
       tone = 'special';
+      unregistered = false;
     }
     return {
       date,
@@ -492,6 +497,7 @@ export function calendarDaysOf(input: MonthInput): CalendarDay[] {
       offDay,
       spOffDay,
       registered,
+      unregistered,
       label,
       tone,
       hint,

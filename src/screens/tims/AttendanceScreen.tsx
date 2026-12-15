@@ -9,11 +9,12 @@ import { useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { noteAttendanceDays } from '../../attendance/attendanceReminder';
-import { applyMonth, deleteDay, loadMonth, loadTimsMe, pasteDays, type PasteResult, type Viewer } from '../../attendance/timsSource';
+import { applyMonth, deleteDay, loadMonth, pasteDays, type PasteResult, type Viewer } from '../../attendance/timsSource';
+import { loadTimsMe } from '../../employee/employeeSource';
 import { canCopyFrom, canPasteTo, dayRowText, hm, leaveAmount } from '../../attendance/timsRules';
 import { decideMonth, loadMonthApply } from '../../approval/approvalSource';
 import { Badge, Button, Loaded, Note, Screen, Section, TextArea } from '../../components/ui/kit';
-import { dateLabel } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { SwipeGroup, SwipeToDelete, useSwipeGroup } from '../../components/ui/swipe';
 import { ScreenVisible, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -22,7 +23,7 @@ import { assignmentOn } from '../../employee/assignment';
 import { sizes, useColors, type Colors } from '../../core/theme';
 import type { AttendanceMonth, CalendarDay, DayTone, TimsPerson } from '../../models/attendance';
 import { Icon } from '../../platform/icons';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { MonthBar } from './MonthBar';
 import { ApproverSheet } from './ApproverSheet';
 import { NewApplySheet } from './NewApplySheet';
@@ -67,7 +68,7 @@ type ApplyAt = { date?: string; over: number };
  * 勤務表。month は初めに開く月。onMonthChange を渡すと、月は呼ぶ側が持つ（勤怠のタブで、工数の画面と同じ月を見せる）
  */
 export function AttendanceScreen({ month: initialMonth, onMonthChange, empNo, applyNo }: { month?: string; onMonthChange?: (month: string) => void; empNo?: string; applyNo?: number }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const [ownMonth, setOwnMonth] = useState(initialMonth && /^\d{4}-\d{2}$/.test(initialMonth) ? initialMonth : today.slice(0, 7));
   const month = onMonthChange && initialMonth ? initialMonth : ownMonth;
@@ -89,17 +90,17 @@ export function AttendanceScreen({ month: initialMonth, onMonthChange, empNo, ap
   };
   const state = useServerData(
     async (signal) => {
-      const me = await loadTimsMe(session!, today, { signal });
+      const me = await loadTimsMe(session, today, { signal });
       const target = empNo ?? me.empNo;
       const viewer = { empNo: me.empNo, empClass: assignmentOn(me, today).empClass };
       const [data, monthApply] = await Promise.all([
-        loadMonth(session!, target, month, today, viewer, { signal }),
-        applyNo ? loadMonthApply(session!, applyNo, me, { signal }) : Promise.resolve(null),
+        loadMonth(session, target, month, today, viewer, { signal }),
+        applyNo ? loadMonthApply(session, applyNo, me, { signal }) : Promise.resolve(null),
       ]);
       // 自分の勤務表なら、勤怠登録の通知に日ごとの状態を知らせる（src/attendance/attendanceReminder.ts）
       // u: 未登録の勤務日、o: 休日、r: 登録した日、-: 分からない（退職後など）
       // 審査用のデモは、通知を予約しない（見本の未登録の日で、審査の端末に通知が届かないように）
-      if (target === me.empNo && !session!.demo) noteAttendanceDays(month, data.days.map((d) => (d.registered ? 'r' : d.label.includes('未登録') ? 'u' : d.offDay || d.spOffDay ? 'o' : '-')).join(''));
+      if (target === me.empNo && !session.demo) noteAttendanceDays(month, data.days.map((d) => (d.registered ? 'r' : d.unregistered ? 'u' : d.offDay || d.spOffDay ? 'o' : '-')).join(''));
       return { me, viewer, data, monthApply };
     },
     [session, month, today, empNo, applyNo],
@@ -203,7 +204,7 @@ function MonthBody({
   onApply: (at: ApplyAt) => void;
 }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const { busy, run, guard } = useWrite();
   const [sheet, setSheet] = useState(false);
   const [comment, setComment] = useState('');
@@ -212,7 +213,7 @@ function MonthBody({
   const n = s.totals;
   // 今日までの未登録の日（先の日は数えない）
   const today = todayString();
-  const unregistered = data.days.filter((d) => d.date <= today && d.label.includes('未登録')).length;
+  const unregistered = data.days.filter((d) => d.date <= today && d.unregistered).length;
   // 残業一括申請は、自分の、まだ申請していない月に、残業の申請が要る日があるときだけ
   const overDays = isSelf && !data.readOnly ? data.days.filter((d) => d.overApplyMissing).map((d) => d.date) : [];
   const choosing = paste !== null || over !== null;
@@ -220,7 +221,7 @@ function MonthBody({
   const submit = async (first: { empNo: string; name: string }, second: { empNo: string; name: string } | null) => {
     let result: { applyNo: number; mailed: boolean } | null = null;
     const ok = await run('勤務表申請', async () => {
-      result = await applyMonth(session!, data, first, second);
+      result = await applyMonth(session, data, first, second);
     });
     if (!ok || !result) return;
     setSheet(false);
@@ -236,7 +237,7 @@ function MonthBody({
       return;
     }
     if (!(await confirm('勤務表', reject ? '勤務表を却下します。よろしいですか？' : '勤務表を承認します。よろしいですか？', reject ? '却下' : '承認', reject))) return;
-    const ok = await run('勤務表', () => decideMonth(session!, approving.applyNo, me, reject, comment));
+    const ok = await run('勤務表', () => decideMonth(session, approving.applyNo, me, reject, comment));
     if (!ok) return;
     await notify('勤務表', reject ? '勤務表を却下しました' : '勤務表を承認しました');
     router.back();
@@ -248,7 +249,7 @@ function MonthBody({
   const removeDay = async (d: CalendarDay) => {
     if (busy) return;
     if (!(await confirm('勤怠実績登録', `${dateLabel(d.date)} の登録を削除します。よろしいですか？`, '削除', true))) return;
-    const ok = await run('勤怠実績登録', () => deleteDay(session!, { person: data.person, date: d.date }));
+    const ok = await run('勤怠実績登録', () => deleteDay(session, { person: data.person, date: d.date }));
     if (ok) onChanged();
   };
 
@@ -391,8 +392,10 @@ function DayRow({ day, today, first, onPress, select }: { day: CalendarDay; toda
   const type = day.workType.replace(/^(一般|監督)・/, '');
   const detail = [type === '平日' || day.label.startsWith(type) ? '' : type, day.hint, applyNote].filter(Boolean).join('  ');
   // まだ来ていない日は、登録がなくても「未登録」と赤くしない（上の「今日までの未登録」と同じく、先の日は数えない）
-  const notYet = day.date > today && day.label === '未登録';
-  const missing = day.label === '未登録' && !notYet;
+  // 赤くするのは平日の未登録だけ（休日の振出の未登録は、休日の色のまま）
+  const weekdayMissing = day.unregistered && !day.offDay && !day.spOffDay;
+  const notYet = day.date > today && weekdayMissing;
+  const missing = weekdayMissing && !notYet;
   const isToday = day.date === today;
   const quiet = isQuiet(day);
   const source = select?.source ?? false;
@@ -502,7 +505,7 @@ function OverBar({ picked, onCancel, onNext }: { picked: string[]; onCancel: () 
 /** 一括コピーのあいだ、画面の下に出す帯: いまの段（コピー元を選ぶ・コピー先を選ぶ）と、キャンセル・登録 */
 function PasteBar({ paste, data, viewer, today, onCancel, onDone }: { paste: Paste; data: AttendanceMonth; viewer: Viewer; today: string; onCancel: () => void; onDone: () => void }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const withSession = useWithSession();
   const { busy, run, guard } = useWrite();
   const count = paste.picked.length;
@@ -515,7 +518,7 @@ function PasteBar({ paste, data, viewer, today, onCancel, onDone }: { paste: Pas
     if (!(await confirm('一括コピー', `${shortDate(from)}の内容を${list}に登録します。${note}`, '登録する'))) return;
     let results: PasteResult[] = [];
     const ok = await run('一括コピー', async () => {
-      results = await pasteDays(session!, data.person.empNo, from, paste.picked, today, viewer, (work) => withSession(work));
+      results = await pasteDays(session, data.person.empNo, from, paste.picked, today, viewer, (work) => withSession(work));
     });
     if (!ok) return;
     const failed = results.filter((r) => r.error);

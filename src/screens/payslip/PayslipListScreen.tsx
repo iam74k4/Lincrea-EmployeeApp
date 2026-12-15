@@ -4,13 +4,14 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import { Badge, Empty, Loaded, Row, Screen, Section } from '../../components/ui/kit';
-import { dateLabel, SelectField } from '../../components/ui/pickers';
+import { SelectField } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
 import type { PayslipEntry, PayslipKind } from '../../models/payslip';
 import { listTitle } from '../../payslip/payslipRules';
 import { isPayslipUnlocked, loadPayslipList, lockPayslips, notePayslipListOpened, payslipYears } from '../../payslip/payslipSource';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { PasswordSheet } from './PasswordSheet';
 import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 
@@ -18,15 +19,15 @@ const KIND_BADGE: Record<PayslipKind, string> = { 給与: '給与', 賞与: '賞
 
 export function PayslipListScreen() {
   usePrivacyScreen('payslip-list');
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const years = payslipYears(today);
   const [year, setYear] = useState(years[0]);
-  const list = useServerData((signal) => loadPayslipList(session!, year, today, { signal }), [session, year, today]);
+  const list = useServerData((signal) => loadPayslipList(session, year, today, { signal }), [session, year, today]);
   const [asking, setAsking] = useState<PayslipEntry | null>(null);
 
   useEffect(() => {
-    if (session) notePayslipListOpened(session);
+    notePayslipListOpened(session);
     return () => lockPayslips();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -35,7 +36,7 @@ export function PayslipListScreen() {
     router.push({ pathname: '/payslip/detail', params: { kind: e.kind, date: e.payDate, raw: e.payDateRaw, title: e.title, year: String(year) } });
   };
   const open = (e: PayslipEntry) => {
-    if (isPayslipUnlocked(session!)) show(e);
+    if (isPayslipUnlocked(session)) show(e);
     else setAsking(e);
   };
 

@@ -8,7 +8,8 @@ import * as common from '../server/ezcraft/tims/common';
 import * as day from '../server/ezcraft/tims/day';
 import * as month from '../server/ezcraft/tims/month';
 import * as apply from '../server/ezcraft/tims/apply';
-import { applyMonth, deleteDay, loadTimsMe, saveDay, type DayForm } from '../attendance/timsSource';
+import { applyMonth, deleteDay, saveDay, type DayForm } from '../attendance/timsSource';
+import { loadTimsMe } from '../employee/employeeSource';
 import { monthTotalsOf, type DayDraft } from '../attendance/timsRules';
 import { approveApply, cancelApply, rejectApply, submitApply } from '../apply/applySource';
 import type { ApplyDraft } from '../apply/applyRules';
@@ -323,6 +324,7 @@ function calendarDay(date: string, patch: Partial<CalendarDay> = {}): CalendarDa
     offDay: false,
     spOffDay: false,
     registered: true,
+    unregistered: false,
     label: '通常勤務',
     tone: 'normal',
     hint: '',

@@ -5,7 +5,8 @@ import { Keyboard } from 'react-native';
 
 import { loadKinds, submitOverApplies, type OverDay } from '../../apply/applySource';
 import { overtimeSpan } from '../../apply/applyRules';
-import { loadMonth, loadTimsMe } from '../../attendance/timsSource';
+import { loadMonth } from '../../attendance/timsSource';
+import { loadTimsMe } from '../../employee/employeeSource';
 import { hhmm, minutesOf } from '../../attendance/timsRules';
 import { Button, Empty, Loaded, Row, Screen, Section, TextArea } from '../../components/ui/kit';
 import { TimeRange } from '../../components/ui/pickers';
@@ -16,7 +17,7 @@ import { todayString } from '../../core/clock';
 import { assignmentOn } from '../../employee/assignment';
 import type { TimsPerson } from '../../models/attendance';
 import type { Approver } from '../../models/employee';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { ApproverSheet } from './ApproverSheet';
 import { sendBulk, shortDate } from './bulkApply';
 const timeText = (m: number | null) => (m === null ? '' : hhmm(m));
@@ -26,14 +27,14 @@ type DayInput = { date: string; tmFrom: number | null; tmTo: number | null };
 
 /** dates は同じ月の日（勤務表で選んだ日）。読み直して、まだ申請が要る日だけを出す */
 export function OverApplyScreen({ dates }: { dates: string[] }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const month = dates[0]?.slice(0, 7) ?? today.slice(0, 7);
   const state = useServerData(
     async (signal) => {
-      const me = await loadTimsMe(session!, today, { signal });
+      const me = await loadTimsMe(session, today, { signal });
       const viewer = { empNo: me.empNo, empClass: assignmentOn(me, today).empClass };
-      const [kinds, data] = await Promise.all([loadKinds(session!, 'frmApply_zangyo', { signal }), loadMonth(session!, me.empNo, month, today, viewer, { signal })]);
+      const [kinds, data] = await Promise.all([loadKinds(session, 'frmApply_zangyo', { signal }), loadMonth(session, me.empNo, month, today, viewer, { signal })]);
       const days: DayInput[] = data.days
         .filter((d) => dates.includes(d.date) && d.overApplyMissing && d.record)
         .map((d) => ({ date: d.date, tmFrom: null, tmTo: null, ...overtimeSpan(d.record!) }));
@@ -52,7 +53,7 @@ export function OverApplyScreen({ dates }: { dates: string[] }) {
 }
 
 function OverApplyForm({ me, kind, initial }: { me: TimsPerson; kind: string; initial: DayInput[] }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const { busy, run } = useWrite();
   const [days, setDays] = useState(initial);
   const [reason, setReason] = useState('');
@@ -81,7 +82,7 @@ function OverApplyForm({ me, kind, initial }: { me: TimsPerson; kind: string; in
         run,
         '残業一括申請',
         list.map((d) => d.date),
-        (results) => submitOverApplies(session!, me, kind, list, { reason, remarks }, first, second, results),
+        (results) => submitOverApplies(session, me, kind, list, { reason, remarks }, first, second, results),
         () => setSheet(false),
       );
       // 1 日でも出せたら勤務表へ戻る（出せなかった日は、勤務表に「要申請」が残る）。全部だめなら、直せるようにこの画面に残る

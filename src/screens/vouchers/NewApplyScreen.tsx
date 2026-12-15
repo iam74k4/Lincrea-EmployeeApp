@@ -20,7 +20,7 @@ import { useColors } from '../../core/theme';
 import type { ApplyCategory, ApplyDraft, Approver, BankAccount, PeopleRange, Receipt, VoucherPerson, VoucherRank } from '../../models/vouchers';
 import { Icon } from '../../platform/icons';
 import { pickPhoto } from '../../platform/photos';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import {
   amountOf,
   applyProblems,
@@ -69,8 +69,8 @@ const ONLINE = [
 ] as const;
 
 export function NewApplyScreen() {
-  const { session } = useSession();
-  const base = useServerData((signal) => loadVoucherFormBase(session!, { signal }), [session]);
+  const session = useSignedInSession();
+  const base = useServerData((signal) => loadVoucherFormBase(session, { signal }), [session]);
   if (base.data) return <ApplyForm base={base.data} />;
   return (
     <Screen>
@@ -141,7 +141,7 @@ function draftOf(f: Form): ApplyDraft {
 }
 
 function ApplyForm({ base }: { base: VoucherFormBase }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
   // 同僚の等級（給与の等級の表から読む）と領収書を出すので、給与明細と同じく、切り替え画面に写さない
   usePrivacyScreen('vouchers-new');
@@ -197,7 +197,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   useEffect(() => {
     if (!chosen) return;
     let live = true;
-    loadVoucherRanks(session!, [base.me.id, ...chosen.split(',')]).then(
+    loadVoucherRanks(session, [base.me.id, ...chosen.split(',')]).then(
       (found) => {
         if (live) setRanks(found);
       },
@@ -231,16 +231,16 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
     async (text: string) => {
       const exclude = chosen.split(',');
       const [people, units] = await Promise.all([
-        searchVoucherPeople(session!, text, { exclude }),
-        searchVoucherUnits(session!, text, { exclude }).catch(() => []),
+        searchVoucherPeople(session, text, { exclude }),
+        searchVoucherUnits(session, text, { exclude }).catch(() => []),
       ]);
       return [...foundUnits(units, text.trim() !== ''), ...foundPeople(people, base.me, units.length > 0)];
     },
     [session, chosen, base.me],
   );
-  useEffect(() => preloadVoucherUnits(session!), [session]);
+  useEffect(() => preloadVoucherUnits(session), [session]);
   const searchApprover = useCallback(
-    async (text: string) => foundPeople(await searchVoucherPeople(session!, text, { role: 'approver', exclude: approving.split(',') }), base.me),
+    async (text: string) => foundPeople(await searchVoucherPeople(session, text, { role: 'approver', exclude: approving.split(',') }), base.me),
     [session, approving, base.me],
   );
 
@@ -284,7 +284,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
       return { ...f, receipts, receiptTotalText };
     });
   const newReceipt = async () => {
-    if (usesSampleVouchers(session!)) {
+    if (usesSampleVouchers(session)) {
       // 見本の領収書: 金券使用額より少し多い金額（入っていなければ 3,300 円）
       return appendReceipt(addSampleReceipt(form.useDate || today, draft.amount ? Math.ceil((draft.amount * 1.08) / 10) * 10 : 3300));
     }
@@ -303,7 +303,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
     if (photo === 'denied') return notify('領収書', 'カメラの使用が許可されていません。設定アプリで、このアプリのカメラを許可してください。');
     if (!photo) return;
     // 選んだらすぐ L-Connec+ の置き場へ送る（送れたものだけ並べる）
-    await run('領収書', async () => appendReceipt(await addReceiptPhoto(session!, photo)));
+    await run('領収書', async () => appendReceipt(await addReceiptPhoto(session, photo)));
   };
   const removeReceipt = async (i: number) => {
     const target = form.receipts[i];
@@ -326,7 +326,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
       .filter(Boolean)
       .join('\n');
     if (!(await confirm(TITLE, `以下の内容で申請しますか？\n\n${what}`, '申請する'))) return;
-    if (await run(TITLE, () => submitApply(session!, draft))) {
+    if (await run(TITLE, () => submitApply(session, draft))) {
       await notify(TITLE, '申請しました。');
       leave();
     }

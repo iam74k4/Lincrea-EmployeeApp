@@ -5,7 +5,8 @@ import { Children, memo, type ReactNode, useCallback, useEffect, useRef, useStat
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Badge, Button, Loaded, Note, Row, Section } from '../../components/ui/kit';
-import { dateLabel, type Found, type FoundOne } from '../../components/ui/pickers';
+import { type Found, type FoundOne } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import type { LoadFailure } from '../../components/ui/useServerData';
 import { sizes, useColors } from '../../core/theme';
 import type { ApplyStatus, ApprovalItem, Receipt, VoucherApply, VoucherHistory, VoucherPerson, VoucherTransfer } from '../../models/vouchers';

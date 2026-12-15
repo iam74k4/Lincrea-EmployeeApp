@@ -1,6 +1,7 @@
 // 選ぶ部品の、文字の直し方（src/components/ui/pickers.tsx）
 import { japanInstant } from '../core/clock';
-import { dateLabel, nowMinutes } from '../components/ui/pickers';
+import { nowMinutes } from '../components/ui/pickers';
+import { dateLabel } from '../core/calendar';
 
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: () => Promise.resolve() }));

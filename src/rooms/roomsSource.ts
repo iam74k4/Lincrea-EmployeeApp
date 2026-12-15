@@ -4,13 +4,13 @@
 // サインインのシート（src/rooms/roomsSignIn.ts）を出して待ち、サインインできたら一度だけ読み直す（書き込みも同じ）。
 //
 // 端末の CoCoToru のサインインは、だれのものかを覚える（rooms.account）。使う人がアプリからログアウトしたときと、
-// 別の人がアプリにログインする前は、端末のクッキーをすべて消す（前の人の CoCoToru・SSO・Microsoft のサインインを残さない。
-// iOS の WebView は、アプリの通信のクッキーを写して始まるので、WebView の保存域を新しくするだけでは残る）。
+// 別の人がアプリにログインする前は、端末のクッキーをすべて消してもらう（src/session/linkedAccounts.ts。前の人の CoCoToru・SSO・
+// Microsoft のサインインを残さない。iOS の WebView は、アプリの通信のクッキーを写して始まるので、WebView の保存域を新しくするだけでは残る）。
 // 消せなかったときは、CoCoToru からのログアウトが済んだと確かめられるまで、CoCoToru を読まない・書かない。
 // サインインのあとは、入ったのがサインインに使ったメールアドレスの人かを確かめるまで読まない（確かめる前に閉じたら、次に読む前に確かめる）。
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { loadTimsMe } from '../attendance/timsSource';
+import { loadTimsMe } from '../employee/employeeSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import {
@@ -40,8 +40,8 @@ import {
 } from '../server/cocotoru/rooms';
 import { forgetRecentTitles } from './recentTitles';
 import { byTime } from './roomRules';
-import { clearCookies } from '../platform/cookies';
 import { requestRoomsSignIn, roomsSignInSettled, settleRoomsSignIn } from './roomsSignIn';
+import { accountsSettled, type LinkedAccount } from '../session/linkedAccounts';
 
 type Options = { signal?: AbortSignal };
 
@@ -143,9 +143,6 @@ async function saveAccount(account: RoomsAccount | null): Promise<void> {
 /** この EZCraft のログインで確かめたか（アプリを開いているあいだ覚える） */
 let checkedOwner: string | null = null;
 
-/** アプリからのログアウトに続く、CoCoToru からのログアウト（走っているあいだ。次の人の読み込みは、終わるのを待つ） */
-let signingOut: Promise<void> | null = null;
-
 let leaving: Promise<boolean> | null = null;
 
 /** CoCoToru からログアウトし、済んだと確かめられたら覚えていたアカウントを消す。済んだか（同時に呼ばれたら 1 つにまとめる） */
@@ -174,7 +171,7 @@ const NOT_SIGNED_OUT = '前回の CoCoToru のサインインを終了できま�
  */
 async function ensureOwner(session: Session): Promise<void> {
   if (checkedOwner === session.username) return;
-  await signingOut;
+  await accountsSettled(); // アプリからのログアウトに続く、CoCoToru からのログアウトとクッキーの消去
   await roomsSignInSettled();
   if (checkedOwner === session.username) return; // シートで確かめた
   await leaveIfNotOwner(session);
@@ -210,17 +207,16 @@ async function settlePending(session: Session, pending: string, known: string): 
 }
 
 /**
- * アプリにログインする前に呼ぶ（src/session/SessionContext.tsx の prepareLogin）。この端末で CoCoToru にサインインしたのが
- * 別の人（ログアウトせずにログインが切れた）か、その人のログアウトを確かめられなかったなら、端末のクッキーをすべて消す（つながない）。
- * 新しい人の EZCraft のログインより前なので、すべて消してよい。消せなければ、そのまま（読む前に ensureOwner がログアウトする）
+ * アプリにログインする前（src/session/linkedAccounts.ts の prepareAccounts。前のログアウトの始末は済んでいる）。
+ * この端末で CoCoToru にサインインしたのが別の人（ログアウトせずにログインが切れた）か、その人のログアウトを確かめられなかったなら、
+ * 端末のクッキーをすべて消してもらう（つながない）。消せなければ、アカウントは覚えたまま（読む前に ensureOwner がログアウトする）
  */
-export async function roomsBeforeLogin(username: string): Promise<void> {
-  await signingOut;
+async function roomsBeforeLogin(username: string): Promise<boolean> {
   const account = await loadAccount();
-  if (!account || (account.owner === username && !account.signedOut)) return;
+  if (!account || (account.owner === username && !account.signedOut)) return false;
   forgetRoomsBase();
   checkedOwner = null;
-  if (await clearCookies()) await saveAccount(null);
+  return true;
 }
 
 /** CoCoToru を読む。サインインが要れば、シートを出して待ち、サインインできたら一度だけ読み直す */
@@ -260,7 +256,7 @@ export async function suggestedRoomsUserId(session: Session): Promise<string> {
  */
 export async function startRoomsSignIn(session: Session, userId: string): Promise<SignInStart> {
   if (session.demo) throw new Error(DEMO_NO_SIGN_IN);
-  await signingOut;
+  await accountsSettled();
   await leaveIfNotOwner(session);
   const account = await loadAccount();
   const known = account && account.owner === session.username ? account.userId : '';
@@ -312,28 +308,28 @@ export async function confirmRoomsSignIn(session: Session, userId: string): Prom
 }
 
 /**
- * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた拠点・会議室を忘れ、出していたシートを閉じる。
- * 使う人がログアウトしたときは、最近使った件名を消し、CoCoToru からもログアウトし（SSO の印も消え、次は Microsoft でサインインし直す）、
- * 端末のクッキーもすべて消す（EZCraft のログインのクッキーも。前の人の Microsoft のサインインを端末に残さない）。
+ * EZCraft からログアウトしたとき（src/session/linkedAccounts.ts の signOutAccounts）: 覚えていた拠点・会議室を忘れ、出していたシートを閉じる。
+ * 使う人がログアウトしたときは、最近使った件名を消し、CoCoToru からもログアウトする（SSO の印も消え、次は Microsoft でサインインし直す）。
+ * そのあと session/ が端末のクッキーをすべて消す（EZCraft のログインのクッキーも。前の人の Microsoft のサインインを端末に残さない）。
  * 先に「ログアウト待ち」と覚えてから送るので、ログアウトもクッキーを消すこともできなければ、次にだれかが読む前にもう一度ログアウトする
  */
-export function forgetRooms(options: { byUser: boolean }): void {
+export async function forgetRooms(options: { byUser: boolean }): Promise<void> {
   forgetRoomsBase();
   settleRoomsSignIn('cancel');
   checkedOwner = null;
   if (!options.byUser) return;
   void forgetRecentTitles(); // 最近使った件名も、端末に残さない
-  const run = (async () => {
-    const account = await loadAccount();
-    if (account) {
-      await saveAccount({ ...account, signedOut: true });
-      await leaveRooms(); // CoCoToru・Microsoft からログアウトする（済めば、覚えていたアカウントを消す）
-    }
-    // ログアウトを確かめられなくても、端末のクッキーを消せれば、この端末から前の人として入ることはできない
-    if (await clearCookies()) await saveAccount(null);
-  })();
-  signingOut = run;
-  void run.finally(() => {
-    if (signingOut === run) signingOut = null;
-  });
+  const account = await loadAccount();
+  if (account) {
+    await saveAccount({ ...account, signedOut: true });
+    await leaveRooms(); // CoCoToru・Microsoft からログアウトする（済めば、覚えていたアカウントを消す）
+  }
 }
+
+/** アプリのログイン・ログアウトに合わせた、CoCoToru のサインインの始末（つなぐのは app/_layout.tsx） */
+export const roomsAccount: LinkedAccount = {
+  beforeLogin: roomsBeforeLogin,
+  signOut: (byUser) => forgetRooms({ byUser }),
+  // ログアウトを確かめられなくても、端末のクッキーを消せれば、この端末から前の人として入ることはできない
+  cookiesCleared: () => saveAccount(null),
+};

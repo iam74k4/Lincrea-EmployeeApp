@@ -2,18 +2,18 @@
 import { Stack } from 'expo-router';
 
 import { Empty, Row, Screen, Section } from '../../components/ui/kit';
-import { dateLabel } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useServerData } from '../../components/ui/useServerData';
 import { useColors } from '../../core/theme';
 import type { VoucherTransfer } from '../../models/vouchers';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { loadTransfer } from '../../vouchers/vouchersSource';
 import { AmountHead, atLabel, VouchersLoaded, VouchersNote } from './voucherParts';
 
 /** direction: 開いた履歴の種別（受け取りか、わたしたか） */
 export function TransferScreen({ id, direction }: { id: string; direction: VoucherTransfer['direction'] }) {
-  const { session } = useSession();
-  const one = useServerData(async (signal) => ({ t: await loadTransfer(session!, id, direction, { signal }) }), [session, id, direction]);
+  const session = useSignedInSession();
+  const one = useServerData(async (signal) => ({ t: await loadTransfer(session, id, direction, { signal }) }), [session, id, direction]);
   const receive = (one.data?.t?.direction ?? direction) !== 'give';
   return (
     <Screen refreshing={one.refreshing} onRefresh={one.refresh}>

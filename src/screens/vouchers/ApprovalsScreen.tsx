@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { CardList, Empty, Segmented } from '../../components/ui/kit';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import type { ApprovalItem } from '../../models/vouchers';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { canWriteVouchers, loadApprovals, loadMoreApprovals } from '../../vouchers/vouchersSource';
 import { ApprovalRow, openApply, openJudge, useMoreItems, VouchersLoaded, VouchersNote } from './voucherParts';
 
@@ -18,17 +18,17 @@ const TABS = [
 const keyOf = (item: ApprovalItem) => item.id;
 
 export function ApprovalsScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const [tab, setTab] = useState<Tab>('pending');
   const decided = tab === 'decided';
-  const list = useServerData((signal) => loadApprovals(session!, decided, { signal }), [session, decided]);
+  const list = useServerData((signal) => loadApprovals(session, decided, { signal }), [session, decided]);
   // 判定から戻ったら、判定した申請を判定済みへ移す
   useReloadOnFocus(list.reload);
-  const judge = !decided && canWriteVouchers(session!);
+  const judge = !decided && canWriteVouchers(session);
   const open = useCallback((item: ApprovalItem) => (judge ? openJudge(item.id) : openApply(item.id)), [judge]);
   const renderItem = useCallback((item: ApprovalItem, first: boolean) => <ApprovalRow item={item} first={first} onOpen={open} />, [open]);
   // 下まで送ると続きを読む（Web 版と同じ）
-  const more = useMoreItems(list.data, useCallback((offset: number) => loadMoreApprovals(session!, decided, offset), [session, decided]));
+  const more = useMoreItems(list.data, useCallback((offset: number) => loadMoreApprovals(session, decided, offset), [session, decided]));
   return (
     <CardList
       items={more.items}

@@ -5,23 +5,21 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { Button, Loaded, Note } from '../../components/ui/kit';
-import { Calendar, dateLabel, Sheet } from '../../components/ui/pickers';
+import { Calendar, Sheet } from '../../components/ui/pickers';
 import { useServerData, type LoadFailure } from '../../components/ui/useServerData';
-import { addDays, dateOf } from '../../core/calendar';
+import { addDays, dateLabel, dateOf, WEEKDAYS } from '../../core/calendar';
 import { useColors } from '../../core/theme';
 import type { Reservation, RoomRules } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
 import { isRoomDay, rangeText, roomDayFrom } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { loadRoomsBase, ROOMS_SIGN_IN_NEEDED, usesSampleRooms } from '../../rooms/roomsSource';
-import { useSession } from '../../session/SessionContext';
-
-const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+import { useSignedInSession } from '../../session/SessionContext';
 
 /** 'YYYY-MM-DD' → 「12/14(月)」 */
 export function shortDay(date: string): string {
   const d = dateOf(date);
-  return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`;
+  return `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAYS[d.getDay()]})`;
 }
 
 /**
@@ -63,8 +61,8 @@ export function rememberSite(id: string) {
 
 /** 拠点・会議室・予約の決まり（画面ごとに読む。CoCoToru の分は、しばらく覚えたものが返る） */
 export function useRoomsBase() {
-  const { session } = useSession();
-  return useServerData((signal) => loadRoomsBase(session!, { signal }), [session]);
+  const session = useSignedInSession();
+  return useServerData((signal) => loadRoomsBase(session, { signal }), [session]);
 }
 
 /** 新規予約の画面を、時間割で選んだ会議室・日・時刻（と、予約のシートで入れた件名・種別）を入れて開く */
@@ -106,8 +104,8 @@ export function openRoomDay(roomId: string, date: string, changeId?: string) {
 
 /** 画面の上の知らせ: 見本のデータを出しているとき（審査用のデモ） */
 export function RoomsNote() {
-  const { session } = useSession();
-  if (!session || !usesSampleRooms(session)) return null;
+  const session = useSignedInSession();
+  if (!usesSampleRooms(session)) return null;
   return <Note text="サンプルデータを表示しています。CoCoToru とは連携していません（予約・変更・取消はこの端末内のみに反映されます）。" />;
 }
 
@@ -156,7 +154,7 @@ export function DayBar({ date, rules, onChange }: { date: string; rules: RoomRul
   const today = todayString();
   const [open, setOpen] = useState(false);
   const d = dateOf(date);
-  const title = `${d.getMonth() + 1}月${d.getDate()}日(${WEEK[d.getDay()]})`;
+  const title = `${d.getMonth() + 1}月${d.getDate()}日(${WEEKDAYS[d.getDay()]})`;
   return (
     <View style={styles.dayBar}>
       <Pressable onPress={() => onChange(roomDayFrom(addDays(date, -1), rules, -1))} accessibilityRole="button" accessibilityLabel="前の営業日" hitSlop={10} style={styles.arrowBox}>

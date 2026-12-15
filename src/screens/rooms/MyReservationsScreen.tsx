@@ -11,7 +11,7 @@ import type { Reservation, Room, RoomSite } from '../../models/rooms';
 import { changeableOnDay, isPast, isRoomDay, rangeText } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { loadMyReservations, type RoomsBase } from '../../rooms/roomsSource';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { bookedOf, DoneToast, type Done } from './QuickBook';
 import { ReservationSheet } from './ReservationSheet';
 import { openEditReservation, openRoomDay, RoomsLoaded, RoomsNote, shortDay, useRoomsBase, useSheetItem } from './roomParts';
@@ -19,9 +19,9 @@ import { openEditReservation, openRoomDay, RoomsLoaded, RoomsNote, shortDay, use
 type When = 'next' | 'past';
 
 export function MyReservationsScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const base = useRoomsBase();
-  const mine = useServerData((signal) => loadMyReservations(session!, { signal }), [session]);
+  const mine = useServerData((signal) => loadMyReservations(session, { signal }), [session]);
   useReloadOnFocus(mine.reload);
   const bar = useContext(BottomBarSpace);
   const [when, setWhen] = useState<When>('next');

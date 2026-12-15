@@ -19,19 +19,19 @@ import { loginWithFaceId, type Biometry } from '../auth/faceId';
 import { forgetPayslipPassword } from '../auth/payslipPassword';
 import { clearSavedSession, restoreSession, saveSession } from '../auth/savedSession';
 import { lockPayslips } from '../payslip/payslipSource';
-import { forgetRooms, roomsBeforeLogin } from '../rooms/roomsSource';
-import { forgetVouchers, vouchersBeforeLogin } from '../vouchers/vouchersSource';
 import { discardOld } from '../platform/files';
+import { prepareAccounts, signOutAccounts } from './linkedAccounts';
 import { reloginBiometry, reloginWithBiometrics, type Reauth } from './relogin';
 
 export type { Reauth } from './relogin';
 
 /**
- * ログイン画面で、サーバーにログインする前に呼ぶ（審査用のデモも）。前にこの端末を使った別の人の
- * 会議室予約（CoCoToru・Microsoft）や金券（L-Connec+）のサインインが残っていれば、端末のクッキーごと消す（新しい人のログインより前に）
+ * ログイン画面で、サーバーにログインする前に呼ぶ（審査用のデモも）。前にこの端末を使った別の人の、ほかのサービス
+ * （会議室予約の CoCoToru・Microsoft、金券の L-Connec+）のサインインが残っていれば、端末のクッキーごと消す（新しい人のログインより前に。
+ * src/session/linkedAccounts.ts）
  */
 export async function prepareLogin(username: string): Promise<void> {
-  await Promise.all([roomsBeforeLogin(username).catch(() => undefined), vouchersBeforeLogin(username).catch(() => undefined)]);
+  await prepareAccounts(username);
 }
 
 /**
@@ -48,9 +48,10 @@ type SessionContextValue = {
   signIn: (session: Session) => void;
   /**
    * ログイン画面に戻る。byUser は、使う人がログアウトのボタンを押したとき（覚えさせた明細のパスワードも消す）。
-   * ログインが切れて戻るときは消さない（Face ID で入り直せなかっただけで、明細のパスワードまで覚え直させない）
+   * ログインが切れて戻るときは消さない（Face ID で入り直せなかっただけで、明細のパスワードまで覚え直させない）。
+   * leaveAccounts は、ほかのサービス（会議室予約・金券）からも出る（byUser なら、いつも出る）
    */
-  signOut: (options?: { byUser?: boolean; leaveRooms?: boolean }) => void;
+  signOut: (options?: { byUser?: boolean; leaveAccounts?: boolean }) => void;
   /**
    * ログインが切れたときに、いまの人で入り直す。まず Face ID で。入り直せなければ、シートを出して、決まるまで待つ。
    * いくつもの画面が同時に気づいても、Face ID もシートも1回だけ出す
@@ -136,8 +137,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  /** byUser: 使う人がログアウトした。leaveRooms: 会議室予約（CoCoToru）と金券（L-Connec+）からも出る（byUser なら、いつも出る） */
-  const signOut = useCallback((options?: { byUser?: boolean; leaveRooms?: boolean }) => {
+  /** byUser: 使う人がログアウトした。leaveAccounts: ほかのサービス（会議室予約・金券）からも出る（byUser なら、いつも出る） */
+  const signOut = useCallback((options?: { byUser?: boolean; leaveAccounts?: boolean }) => {
     forgetCognitoTokens(); // メモリに置いていたトークンも消す
     forgetServerLogin(); // なりすまし防止の合言葉も
     lockPayslips(); // 閲覧パスワードで開いた明細も、閉じる
@@ -148,11 +149,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // ログインが切れて戻るときは消さない。ログインの Face ID の鍵は、どちらでも残す（次から Face ID でログインできるように。docs/device-testing.md）
     // 審査用のデモからのログアウトでは消さない（デモは明細のパスワードを覚えない。消すと、この端末で前にログインしていた人のものが消える）
     if (options?.byUser && !isDemoSession(sessionRef.current)) forgetPayslipPassword();
-    // 会議室予約（CoCoToru）も同じ: 使う人がログアウトしたときだけ、CoCoToru からもログアウトする（SSO の印も消す）。
-    // 済んだら、端末のクッキーもすべて消す（EZCraft のログインのクッキーも。次にログインする人は、prepareLogin で済むのを待つ）
-    forgetRooms({ byUser: !!(options?.byUser || options?.leaveRooms) && !isDemoSession(sessionRef.current) });
-    // 金券（L-Connec+）も同じ: 使う人がログアウトしたときだけ、サインアウトする（端末に残した更新用のトークンを取り消して消す）
-    forgetVouchers({ byUser: !!(options?.byUser || options?.leaveRooms) && !isDemoSession(sessionRef.current) });
+    // ほかのサービス（会議室予約の CoCoToru、金券の L-Connec+）も同じ: 覚えていたものはいつも忘れ、使う人がログアウトしたときだけ、
+    // サービスからもサインアウトする。済んだら、端末のクッキーもすべて消す（EZCraft のログインのクッキーも。
+    // 次にログインする人は、prepareLogin で済むのを待つ。src/session/linkedAccounts.ts）。デモはサービスにつないでいない
+    signOutAccounts(!!(options?.byUser || options?.leaveAccounts) && !isDemoSession(sessionRef.current));
     rememberDemo(false); // 審査用のデモの印も消す
     setSession(null);
     clearSavedSession();
@@ -196,8 +196,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       reloginDone.current = null;
       setRelogin(null);
       // シートのログアウトは、ログインが切れて戻るのと同じ扱い（覚えさせた明細のパスワードは消さない）。
-      // ただし会議室予約（CoCoToru）からは出る（次にこの端末を使う人に、CoCoToru のサインインを残さない）
-      if (outcome === 'signOut') signOut({ leaveRooms: true });
+      // ただし会議室予約・金券からは出る（次にこの端末を使う人に、ほかのサービスのサインインを残さない）
+      if (outcome === 'signOut') signOut({ leaveAccounts: true });
       done(outcome === 'ok' ? 'ok' : outcome === 'cancel' ? 'cancelled' : 'signedOut');
     },
     [signOut],
@@ -215,4 +215,17 @@ export function useSession(): SessionContextValue {
   const value = use(SessionContext);
   if (!value) throw new Error('useSession は SessionProvider の中で使ってください');
   return value;
+}
+
+/**
+ * ログインしたあとの画面（app/(app)/ の下。ログインしているあいだだけ出る: app/_layout.tsx の Stack.Protected）で使う、いまのログイン。
+ * ログアウトした直後、画面が外れるまでの描画では、最後のログインを返す（null で落ちないように。同じ物を返すので、読み込みもやり直さない）
+ */
+export function useSignedInSession(): Session {
+  const { session } = useSession();
+  const [last, setLast] = useState(session);
+  if (session && session !== last) setLast(session);
+  const current = session ?? last;
+  if (!current) throw new Error('useSignedInSession は、ログインしたあとの画面で使ってください');
+  return current;
 }

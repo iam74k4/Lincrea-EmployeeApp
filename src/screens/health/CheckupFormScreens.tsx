@@ -4,7 +4,8 @@ import { Children, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Badge, Button, Empty, Field, Loaded, Note, Row, Screen, Section } from '../../components/ui/kit';
-import { dateLabel, DateField, SelectField } from '../../components/ui/pickers';
+import { DateField, SelectField } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -24,15 +25,15 @@ import {
   type SpouseDraft,
 } from '../../health/healthSource';
 import type { AgencyKind, CheckupForm } from '../../models/health';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 
 /** 画面のもとの行を読み、所属か健診の行がなければ、その旨を出す */
 function useCheckupForm(year: string, kind: FormKind) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
-  const state = useServerData((signal) => loadCheckupForm(session!, year, kind, today, { signal }), [session, year, kind, today]);
-  return { ...state, session: session!, today };
+  const state = useServerData((signal) => loadCheckupForm(session, year, kind, today, { signal }), [session, year, kind, today]);
+  return { ...state, session: session, today };
 }
 
 type FormState = ReturnType<typeof useCheckupForm>;

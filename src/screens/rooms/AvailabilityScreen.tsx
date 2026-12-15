@@ -15,7 +15,7 @@ import type { Reservation, Room, RoomRules, RoomSite } from '../../models/rooms'
 import { canBookOn, firstRoomDay, nowOn } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { loadSiteDay } from '../../rooms/roomsSource';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { useDayActions } from './DayActions';
 import { DayGrid, gridHint } from './DayGrid';
 import { DayBar, lastSiteId, openRoomDay, rememberSite, RoomsLoaded, RoomsNote, useBelowHeader, useMinuteClock, useRoomsBase } from './roomParts';
@@ -38,7 +38,7 @@ export function AvailabilityScreen() {
 
 function SiteDay({ sites, rooms, rules, refreshBase }: { sites: RoomSite[]; rooms: Room[]; rules: RoomRules; refreshBase: () => void }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const clock = useMinuteClock();
   const today = todayString(clock);
   const below = useBelowHeader();
@@ -46,7 +46,7 @@ function SiteDay({ sites, rooms, rules, refreshBase }: { sites: RoomSite[]; room
   const [siteId, setSiteId] = useState(() => lastSiteId(sites));
   // 今日が会議室の日でない（土日・祝日 など）か、予約できる時間を過ぎていれば、次の会議室の日から
   const [date, setDate] = useState(() => firstRoomDay(today, rules, clock));
-  const day = useServerData((signal) => loadSiteDay(session!, siteId, date, { signal }), [session, siteId, date]);
+  const day = useServerData((signal) => loadSiteDay(session, siteId, date, { signal }), [session, siteId, date]);
   useReloadOnFocus(day.reload);
   const siteRooms = useMemo(() => rooms.filter((r) => r.siteId === siteId), [rooms, siteId]);
   const now = nowOn(date, today, clock);

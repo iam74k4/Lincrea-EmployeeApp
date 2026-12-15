@@ -7,12 +7,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { loadPending } from '../../approval/approvalSource';
-import { loadTimsMe } from '../../attendance/timsSource';
+import { loadTimsMe } from '../../employee/employeeSource';
 import { BottomBarSpace } from '../../components/ui/kit';
 import { TabBar, useTabBarSpace, type TabItem } from '../../components/ui/tabBar';
 import { ScreenVisible, useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { ApplyHomeScreen } from './ApplyScreens';
 import { ApprovalScreen } from './ApprovalScreen';
 import { AttendanceScreen } from './AttendanceScreen';
@@ -34,10 +34,10 @@ export function timsTabOf(value: string | undefined): TimsTab {
 }
 
 export function TimsTabs({ tab: asked, onTab, month: initialMonth }: { tab: TimsTab; onTab: (tab: TimsTab) => void; month?: string }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const [month, setMonth] = useState(initialMonth && /^\d{4}-\d{2}$/.test(initialMonth) ? initialMonth : today.slice(0, 7));
-  const me = useServerData((signal) => loadTimsMe(session!, today, { signal }), [session, today]);
+  const me = useServerData((signal) => loadTimsMe(session, today, { signal }), [session, today]);
   // 読めなかったとき（圏外など）だけ、戻ってきたときに読み直す（承認のタブを出すため）
   const meMissing = !me.data;
   const reloadMe = me.reload;
@@ -49,7 +49,7 @@ export function TimsTabs({ tab: asked, onTab, month: initialMonth }: { tab: Tims
   if (!opened.includes(tab)) setOpened([...opened, tab]);
 
   const pending = useServerData(
-    async (signal) => (approver && me.data ? (await loadPending(session!, me.data, false, '', { signal })).filter((it) => it.status === '申請中').length : 0),
+    async (signal) => (approver && me.data ? (await loadPending(session, me.data, false, '', { signal })).filter((it) => it.status === '申請中').length : 0),
     [session, approver, me.data],
   );
   useReloadOnFocus(pending.reload);

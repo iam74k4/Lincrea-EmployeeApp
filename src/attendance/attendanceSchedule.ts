@@ -1,6 +1,6 @@
 // 勤怠登録の通知（src/attendance/attendanceReminder.ts）の、いつ・何日ぶんで知らせるかの計算。
 // 端末の部品を使わない計算だけを置く（テストできるように）。日と時刻は、端末の時間帯によらず日本の時刻で決める。
-import { addDays, dateOf, shiftMonth } from '../core/calendar';
+import { addDays, dateOf, dayString, isNationalHoliday, shiftMonth } from '../core/calendar';
 import { japanInstantOn, todayString } from '../core/clock';
 
 /**
@@ -22,74 +22,6 @@ export type Reminder = { date: string; at: Date; days: number };
 
 export { daysInMonth } from '../core/calendar';
 
-// ---- 日本の祝日（まだ勤務表を見ていない日を見込むときに使う。勤務表を見た日は、勤務表の「休日」に従う） ----
-
-/** その月の n 回目の月曜日（ハッピーマンデー） */
-function nthMonday(year: number, month: number, n: number): number {
-  const first = new Date(year, month - 1, 1).getDay();
-  return 1 + ((8 - first) % 7) + (n - 1) * 7;
-}
-
-/** 春分の日・秋分の日（1980〜2099 年に使える、よく知られた式） */
-function equinox(year: number, base: number): number {
-  return Math.floor(base + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4));
-}
-
-/** その年の、法律で決まっている祝日（振替休日・国民の休日の前。'M-D' の集まり） */
-function fixedHolidays(year: number): Set<string> {
-  const days: [number, number][] = [
-    [1, 1],
-    [1, nthMonday(year, 1, 2)], // 成人の日
-    [2, 11],
-    [2, 23], // 天皇誕生日
-    [3, equinox(year, 20.8431)], // 春分の日
-    [4, 29],
-    [5, 3],
-    [5, 4],
-    [5, 5],
-    [7, nthMonday(year, 7, 3)], // 海の日
-    [8, 11], // 山の日
-    [9, nthMonday(year, 9, 3)], // 敬老の日
-    [9, equinox(year, 23.2488)], // 秋分の日
-    [10, nthMonday(year, 10, 2)], // スポーツの日
-    [11, 3],
-    [11, 23],
-  ];
-  return new Set(days.map(([m, d]) => `${m}-${d}`));
-}
-
-const holidayCache = new Map<number, Set<string>>();
-
-/** その年の祝日・振替休日・国民の休日（'M-D' の集まり） */
-function holidaysOf(year: number): Set<string> {
-  const cached = holidayCache.get(year);
-  if (cached) return cached;
-  const base = fixedHolidays(year);
-  const key = (d: Date) => `${d.getMonth() + 1}-${d.getDate()}`;
-  const all = new Set(base);
-  for (const k of base) {
-    const [m, d] = k.split('-').map(Number);
-    const day = new Date(year, m - 1, d);
-    // 振替休日: 日曜の祝日のあと、祝日でない最初の日
-    if (day.getDay() === 0) {
-      const next = new Date(year, m - 1, d + 1);
-      while (base.has(key(next))) next.setDate(next.getDate() + 1);
-      if (next.getFullYear() === year) all.add(key(next));
-    }
-    // 国民の休日: 祝日にはさまれた平日（9 月の敬老の日と秋分の日のあいだなど）
-    const after = new Date(year, m - 1, d + 2);
-    const between = new Date(year, m - 1, d + 1);
-    if (base.has(key(after)) && !base.has(key(between)) && between.getDay() !== 0) all.add(key(between));
-  }
-  holidayCache.set(year, all);
-  return all;
-}
-
-/** 日本の祝日・振替休日・国民の休日か（勤怠の休日の判定に使う。会社の休日は s_holiday の表で別に見る） */
-export function isNationalHoliday(date: Date): boolean {
-  return holidaysOf(date.getFullYear()).has(`${date.getMonth() + 1}-${date.getDate()}`);
-}
-
 /**
  * 勤務日でないと見込む日: 土日・祝日と、年末年始（12/29〜1/3。多くの会社の休み）。
  * まだ勤務表を見ていない日だけに使う（会社の休みが違っても、勤務表を見れば勤務表の「休日」に従う）
@@ -100,7 +32,7 @@ export function isProbablyOff(date: Date): boolean {
   const m = date.getMonth() + 1;
   const d = date.getDate();
   if ((m === 12 && d >= 29) || (m === 1 && d <= 3)) return true;
-  return holidaysOf(date.getFullYear()).has(`${m}-${d}`);
+  return isNationalHoliday(dayString(date));
 }
 
 /**

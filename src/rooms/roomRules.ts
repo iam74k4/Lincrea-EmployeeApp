@@ -1,8 +1,7 @@
 // 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間（タップ・長押し・つまみ・下の帯の長さとずらし・会議室の選び直し）・
 // 登録した予約の見つけ方・時間割の上で変えられる予約・見る日・入力の確かめ。
 // 「いま」は日本の時刻で比べる（CoCoToru の予約は日本の時刻。core/clock の japanTime）。today は core/clock の todayString（日本の暦の日）。
-import { isNationalHoliday } from '../attendance/attendanceSchedule';
-import { addDays, dateOf } from '../core/calendar';
+import { addDays, dateOf, isNationalHoliday } from '../core/calendar';
 import { japanTime } from '../core/clock';
 import type { Reservation, ReservationDraft, Room, RoomRules } from '../models/rooms';
 
@@ -30,7 +29,7 @@ export function nowOn(date: string, today: string, now: Date): number | null {
 /** 会議室を見て予約できる日か: 決まりの曜日（CoCoToru の設定）で、祝日でない。Web 版と同じく、ほかの日は空き状況も出さない */
 export function isRoomDay(date: string, rules: RoomRules): boolean {
   const d = dateOf(date);
-  return rules.days.includes(d.getDay()) && !isNationalHoliday(d);
+  return rules.days.includes(d.getDay()) && !isNationalHoliday(date);
 }
 
 /** 予約できる会議室か（見るだけの会議室は、Web 版と同じく、空き時間・予約の入口・会議室の選択肢に出さない） */
