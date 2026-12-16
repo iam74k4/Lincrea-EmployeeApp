@@ -147,12 +147,14 @@ export function LoginScreen({ onLoggedIn, onForgotPassword, onLoginHelp }: Props
     setError(null);
     try {
       if (bioUser) await prepareLogin(bioUser);
-      const result = await loginWithFaceId();
+      // 押して使おうとしたので、Face ID が止まっていたら（何度も合わなかった）、パスコードで動くようにしてから読む
+      const result = await loginWithFaceId(null, null, true);
       if (result.ok) {
         onLoggedIn(result.session);
         return;
       }
-      // やめた・顔が合わなかったときは、何も言わない（パスワードでもログインできる）
+      // やめた・顔が合わなかったときは、何も言わない（パスワードでもログインできる）。
+      // 止まっていて、パスコードの画面でやめたとき・Face ID の画面を出さずに断られたときは、その理由を出す（ボタンは残す）
       if (result.message) setError(result.message);
       if (result.reason === 'reset' || result.reason === 'expired' || result.reason === 'off') {
         setBioUser(null); // 鍵はもう使えないので、ボタンを消す（スイッチはオンのまま。パスワードでログインすると入れ直す）

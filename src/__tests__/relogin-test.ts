@@ -131,7 +131,26 @@ describe('reloginWithBiometrics: いまの人の Face ID で入り直す', () =>
   test('いまの人の鍵でだけ入る', async () => {
     faceId.mockResolvedValue({ ok: true, session: { username: 'taro' } });
     await expect(reloginWithBiometrics('taro')).resolves.toEqual({ ok: true });
-    expect(faceId).toHaveBeenCalledWith(null, 'taro');
+    // 黙って試すときは、Face ID が止まっていてもパスコードを聞かない
+    expect(faceId).toHaveBeenCalledWith(null, 'taro', false);
+  });
+
+  test('シートのボタンを押したときは、Face ID が止まっていたらパスコードを聞いてよい', async () => {
+    faceId.mockResolvedValue({ ok: true, session: { username: 'taro' } });
+    await reloginWithBiometrics('taro', true);
+    expect(faceId).toHaveBeenCalledWith(null, 'taro', true);
+  });
+
+  test('Face ID の画面を出さずに断られたら、その理由を出す（何も出さずに黙らない）', async () => {
+    const message = 'Face ID の確かめの画面が出ませんでした。Face ID の登録を変えたときは、ログイン画面でパスワードでログインし直すと、また使えます。';
+    faceId.mockResolvedValue({ ok: false, reason: 'refused', message });
+    await expect(reloginWithBiometrics('taro')).resolves.toEqual({ ok: false, offline: false, message });
+  });
+
+  test('Face ID が止まっていたら、その理由を出す（何も出さずに黙らない）', async () => {
+    const message = 'Face ID は、何度も認識できなかったため止まっています。パスコードを入れると、また使えます。';
+    faceId.mockResolvedValue({ ok: false, reason: 'locked', message });
+    await expect(reloginWithBiometrics('taro')).resolves.toEqual({ ok: false, offline: false, message });
   });
 
   test('やめた・使っていないときは、何も言わない（パスワードで入れる）', async () => {
