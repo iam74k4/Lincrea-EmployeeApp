@@ -22,7 +22,7 @@ export function MyReservationsScreen() {
   const session = useSignedInSession();
   const base = useRoomsBase();
   const mine = useServerData((signal) => loadMyReservations(session, { signal }), [session]);
-  useReloadOnFocus(mine.reload);
+  useReloadOnFocus(mine.reloadIfStale);
   const bar = useContext(BottomBarSpace);
   const [when, setWhen] = useState<When>('next');
   const detail = useSheetItem<Reservation>();

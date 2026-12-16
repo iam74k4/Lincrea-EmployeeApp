@@ -16,7 +16,7 @@ export function ApplyScreen({ id }: { id: string }) {
   // 見つからなかったときも、読めたことにする（null のままだと、読み込み中と見分けがつかない）
   const one = useServerData(async (signal) => ({ a: await loadApply(session, id, { signal }) }), [session, id]);
   // 判定から戻ったら、判定した内容で出し直す
-  useReloadOnFocus(one.reload);
+  useReloadOnFocus(one.reloadIfStale);
   const a = one.data?.a ?? null;
   const canJudge = a !== null && a.myTurn && canWriteVouchers(session);
   return (

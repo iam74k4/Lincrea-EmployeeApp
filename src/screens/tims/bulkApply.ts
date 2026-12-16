@@ -36,7 +36,7 @@ export async function sendBulk(
           done > 0 ? `${done}件申請しました。` : '',
           failed.length > 0 ? ['次の日付は申請できませんでした。', ...failed.map((r) => `${shortDate(r.date)}  ${r.error}`)].join('\n') : '',
           notSent.length > 0 ? `ログインの有効期限が切れたため、次の日付は申請していません。\n${notSent.map(shortDate).join('、')}` : '',
-          failed.some((r) => r.unsure) ? '通信エラーとなった日付も、申請が完了している場合があります。申請一覧でご確認ください。' : '',
+          failed.some((r) => r.unsure) ? '保存を確認できなかった日付は、申請が完了している場合があります。申請一覧でご確認ください。' : '',
         ]
           .filter(Boolean)
           .join('\n\n'),

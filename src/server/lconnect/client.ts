@@ -361,24 +361,25 @@ export async function getJson<T>(path: string, query: Record<string, string | nu
   return jsonOf<T>(text);
 }
 
-/** L-Connec+ が断ったときの文（Web 版も、返事の message をそのまま出す）。なければ決まりの文 */
-function refusalOf(text: string, status: number): LConnectError {
+/** L-Connec+ が断ったときの文（Web 版も、返事の message をそのまま出す）。L-Connec+ の文がなければ null */
+function refusalTextOf(text: string): string | null {
   try {
     const message = (JSON.parse(text) as { message?: unknown } | null)?.message;
     // Web 版と同じく L-Connec+ の文を見せる（日本語の文だけ。英語は API Gateway などの決まりの返事）
-    if (typeof message === 'string' && /[\u3040-\u30ff\u4e00-\u9fff]/.test(message)) return new LConnectError(message.trim(), status);
+    if (typeof message === 'string' && /[\u3040-\u30ff\u4e00-\u9fff]/.test(message)) return message.trim();
   } catch {
     // 本文が JSON でない（API Gateway の決まりの返事など）
   }
-  return new LConnectError(undefined, status);
+  return null;
 }
 
 /**
  * API に書く（POST・PUT LCONNECT_API_URL<path>、本文は JSON）。ID トークンを付け、切れていたら（401）一度だけ替えて送り直す
  * （401 は API Gateway が手前で断ったもので、L-Connec+ はまだ何もしていない）。L-Connec+ が断ったときは、その文で投げる。
  * 書き込みを送り始めてから返事の頭が届くまでに通信が止まったとき（待ちきれない・切れた。アプリか API Gateway が）は、
- * 受け付けたか分からないので、送り直さずに LConnectUnsureError を投げる。トークンを替えるところで止まったときは、
- * まだ何も送っていないので、ふつうの通信の失敗のまま
+ * 受け付けたか分からないので、送り直さずに LConnectUnsureError を投げる。サーバーの側の失敗（5xx）も、L-Connec+ の断りの文が
+ * なければ同じ（途中まで書けているかもしれない）。トークンを替えるところで止まったときは、まだ何も送っていないので、
+ * ふつうの通信の失敗のまま。受け付けた返事（2xx）は、本文が読めなくても書けている（null を返す）
  */
 export async function sendJson<T>(method: 'POST' | 'PUT', path: string, body: unknown): Promise<T | null> {
   const url = `${LCONNECT_API_URL}${path}`;
@@ -400,16 +401,26 @@ export async function sendJson<T>(method: 'POST' | 'PUT', path: string, body: un
   }
   // 504 は API Gateway が L-Connec+ の返事を待ちきれなかったもので、L-Connec+ は受け付けたかもしれない
   if (res.status === 504) throw new LConnectUnsureError();
-  let text: string;
+  let text: string | null;
   try {
     text = await textWithin(res);
   } catch {
-    // 返事の頭（状態の番号）は届いた。受け付けたなら書けている（本文は読めなくてよい）。断られたなら、決まりの文
-    if (res.ok) return null;
-    throw new LConnectError(undefined, res.status);
+    // 返事の頭（状態の番号）は届いた。本文は読めなくてよい
+    text = null;
   }
-  if (!res.ok) throw refusalOf(text, res.status);
-  return text.trim() ? jsonOf<T>(text) : null;
+  if (res.ok) {
+    // 受け付けたなら書けている。本文が JSON でなくても（空・決まりの字）、失敗にしない（送り直すと二重になる）
+    try {
+      return text?.trim() ? (JSON.parse(text) as T) : null;
+    } catch {
+      return null;
+    }
+  }
+  const refusal = text === null ? null : refusalTextOf(text);
+  if (refusal) throw new LConnectError(refusal, res.status);
+  // サーバーの側の失敗（500・502・503 …）で L-Connec+ の文がないときは、途中まで書けているかもしれない。「再度お試し」にしない
+  if (res.status >= 500) throw new LConnectUnsureError();
+  throw new LConnectError(undefined, res.status);
 }
 
 /** 一時的な AWS の鍵を ID プールでもらうための ID トークン（切れていれば替える。領収書の置き場を読み書きするとき） */

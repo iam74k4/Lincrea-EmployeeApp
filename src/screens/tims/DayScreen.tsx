@@ -15,7 +15,7 @@ import { draftWorkMinutes, EMPTY_LINE, fixedContentOf, hhmm, hm, minutesOf, pack
 import { formLabel, isApplyForm, LEAVE_APPLY_FORMS } from '../../apply/applyRules';
 import { Badge, Button, Loaded, Note, Row, Screen, Section, TextArea } from '../../components/ui/kit';
 import { Calendar, nowMinutes, SearchField, SelectField, Sheet, TimeField, TimeRange, type Found } from '../../components/ui/pickers';
-import { type LoadFailure, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
+import { type LoadFailure, useOpenedDay, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
 import { SwipeGroup, SwipeToDelete, useSwipeGroup } from '../../components/ui/swipe';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { addDays, dateLabel } from '../../core/calendar';
@@ -52,7 +52,8 @@ function applyDetail(a: WorkApply): string | undefined {
 
 export function DayScreen({ date, empNo }: { date: string; empNo?: string }) {
   const session = useSignedInSession();
-  const today = todayString();
+  // 開いた日で読む（入力の途中で日付が変わっても、読み直して入力を消さない）
+  const today = useOpenedDay();
   const state = useServerData(
     async (signal) => {
       const me = await loadTimsMe(session, today, { signal });
@@ -63,7 +64,7 @@ export function DayScreen({ date, empNo }: { date: string; empNo?: string }) {
     [session, date, empNo, today],
   );
   // 残業申請などから戻ったら読み直す（申請を出したら「残業申請」の行を消す）
-  useReloadOnFocus(state.reload);
+  useReloadOnFocus(state.reloadIfStale);
   // 入力中か（DayEditor が知らせる）と、入力を始めたときの DayEditor の key
   const [editing, setEditing] = useState(false);
   const [heldKey, setHeldKey] = useState('');

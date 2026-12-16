@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { describeError, SessionExpiredError } from '../../server/http';
-import { useWithSession } from './useServerData';
+import { noteWrite, useWithSession } from './useServerData';
 
 /** はい・いいえを聞く。はいなら true */
 export function confirm(title: string, message: string | undefined, yes = 'はい', destructive = false): Promise<boolean> {
@@ -52,6 +52,8 @@ export function useWrite() {
         if (!(e instanceof SessionExpiredError)) await notify(title, describeError(e));
         return false;
       } finally {
+        // 書けたときも、失敗したときも（途中まで書けている・書けたか分からないことがある）、戻った画面が読み直すようにする
+        noteWrite();
         running.current = false;
         setBusy(false);
       }

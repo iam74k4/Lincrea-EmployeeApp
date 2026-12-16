@@ -23,7 +23,7 @@ export function ApprovalsScreen() {
   const decided = tab === 'decided';
   const list = useServerData((signal) => loadApprovals(session, decided, { signal }), [session, decided]);
   // 判定から戻ったら、判定した申請を判定済みへ移す
-  useReloadOnFocus(list.reload);
+  useReloadOnFocus(list.reloadIfStale);
   const judge = !decided && canWriteVouchers(session);
   const open = useCallback((item: ApprovalItem) => (judge ? openJudge(item.id) : openApply(item.id)), [judge]);
   const renderItem = useCallback((item: ApprovalItem, first: boolean) => <ApprovalRow item={item} first={first} onOpen={open} />, [open]);

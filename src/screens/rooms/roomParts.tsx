@@ -13,7 +13,7 @@ import type { Reservation, RoomRules } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
 import { isRoomDay, rangeText, roomDayFrom } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
-import { loadRoomsBase, ROOMS_SIGN_IN_NEEDED, usesSampleRooms } from '../../rooms/roomsSource';
+import { loadRoomsBase, usesSampleRooms } from '../../rooms/roomsSource';
 import { useSignedInSession } from '../../session/SessionContext';
 
 /** 'YYYY-MM-DD' → 「12/14(月)」 */
@@ -127,7 +127,7 @@ export function RoomsLoaded<T>({
   children: (data: T) => ReactNode;
 }) {
   const c = useColors();
-  if (data === null && failure?.message === ROOMS_SIGN_IN_NEEDED) {
+  if (data === null && failure?.kind === 'signIn') {
     return (
       <View style={styles.signIn}>
         <Text style={[styles.signInTitle, { color: c.text }]} accessibilityRole="header">

@@ -238,11 +238,21 @@ export async function loadDayRecord(session: Session, empNo: string, date: strin
 /** 別の日から写す（ページの btnCopy L10766-10898）。休暇はそのまま、備考は空、終わって 1 か月を過ぎたプロジェクトは写さない */
 export async function loadCopy(session: Session, empNo: string, from: string, target: string, current: DayDraft, options: { signal?: AbortSignal } = {}): Promise<DayDraft> {
   if (session.demo) return demo.demoCopy(from, current);
-  const [record, lines, ends] = await Promise.all([
-    fetchDayRecord(empNo, from, options),
-    fetchProjectLines(empNo, from, options),
-    fetchProjectEnds(addMonths(target, -1), addMonths(target, 1), options),
-  ]);
+  const [source, ends] = await Promise.all([fetchCopySource(empNo, from, options), fetchProjectEnds(addMonths(target, -1), addMonths(target, 1), options)]);
+  return copyOnto(current, source, ends, target);
+}
+
+/** 写す元の日の記録と工数（どの日へ写すときも同じ） */
+type CopySource = { record: Awaited<ReturnType<typeof fetchDayRecord>>; lines: Awaited<ReturnType<typeof fetchProjectLines>> };
+
+async function fetchCopySource(empNo: string, from: string, options: { signal?: AbortSignal } = {}): Promise<CopySource> {
+  const [record, lines] = await Promise.all([fetchDayRecord(empNo, from, options), fetchProjectLines(empNo, from, options)]);
+  return { record, lines };
+}
+
+/** 写す元を target の日の入力に重ねる。ends は、target の前後 1 か月にかかるプロジェクトの終わりの日 */
+function copyOnto(current: DayDraft, source: CopySource, ends: Awaited<ReturnType<typeof fetchProjectEnds>>, target: string): DayDraft {
+  const { record, lines } = source;
   const next: DayDraft = { ...current, start: 0, end: 0, breaks: packBreaks([]), lines: [], remarks: '' };
   if (record && record.end !== 0) {
     next.start = record.start;
@@ -396,7 +406,7 @@ export type PasteResult = { date: string; error: string | null };
 
 /**
  * from の日の出勤・退勤・休憩・工数を、dates の日へ写して登録する（勤務表で、いくつもの日を選んで写す）。
- * 1 日ずつ、その日を読み、別の日から写すのと同じに写し（loadCopy）、日の登録と同じ確かめ（validateDay）をしてから書く。
+ * 1 日ずつ、その日を読み、別の日から写すのと同じに写し（loadCopy と同じ copyOnto）、日の登録と同じ確かめ（validateDay）をしてから書く。
  * 書けなかった日は理由を残して次の日へ進む（書けた日は書いたまま）。ログアウトした（SessionExpiredError）ときだけ、そこで止める。
  * each は 1 日分の読み書きを包む（画面は withSession を渡す。ログインが切れたら入り直して、その日だけやり直す）
  */
@@ -410,12 +420,23 @@ export async function pasteDays(
   each: (work: () => Promise<void>) => Promise<void> = (work) => work(),
 ): Promise<PasteResult[]> {
   const results: PasteResult[] = [];
+  // 写す元の日は、どの日へ写すときも同じなので 1 回だけ読む（読めなかったら、次の日でもう一度読む）
+  let source: Promise<CopySource> | null = null;
+  const sourceOnce = () =>
+    (source ??= fetchCopySource(empNo, from).catch((e: unknown) => {
+      source = null;
+      throw e;
+    }));
   for (const date of dates) {
     try {
       await each(async () => {
-        const form = await loadDay(session, empNo, date, today, viewer);
+        // その日と、写す元・プロジェクトの終わりの日を並べて読む（見本は loadCopy が見本から写す）
+        const [form, parts] = await Promise.all([
+          loadDay(session, empNo, date, today, viewer),
+          session.demo ? null : Promise.all([sourceOnce(), fetchProjectEnds(addMonths(date, -1), addMonths(date, 1))]),
+        ]);
         if (form.readOnly) throw new DayRuleError(form.readOnlyReason);
-        const copied = await loadCopy(session, empNo, from, date, form.draft);
+        const copied = parts ? copyOnto(form.draft, parts[0], parts[1], date) : await loadCopy(session, empNo, from, date, form.draft);
         // 登録済みの日に上書きするときも、その日の備考は残す（コピーは備考を空にする）
         const draft: DayDraft = { ...copied, remarks: form.draft.remarks, breaks: packBreaks(copied.breaks), lines: copied.lines.filter((l) => l.projectNo || l.minutes) };
         const errors = validateDay(draft);

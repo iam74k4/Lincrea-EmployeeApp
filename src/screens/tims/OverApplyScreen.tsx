@@ -10,10 +10,9 @@ import { loadTimsMe } from '../../employee/employeeSource';
 import { hhmm, minutesOf } from '../../attendance/timsRules';
 import { Button, Empty, Loaded, Row, Screen, Section, TextArea } from '../../components/ui/kit';
 import { TimeRange } from '../../components/ui/pickers';
-import { useServerData } from '../../components/ui/useServerData';
+import { useOpenedDay, useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { notify, useWrite } from '../../components/ui/useWrite';
-import { todayString } from '../../core/clock';
 import { assignmentOn } from '../../employee/assignment';
 import type { TimsPerson } from '../../models/attendance';
 import type { Approver } from '../../models/employee';
@@ -28,7 +27,8 @@ type DayInput = { date: string; tmFrom: number | null; tmTo: number | null };
 /** dates は同じ月の日（勤務表で選んだ日）。読み直して、まだ申請が要る日だけを出す */
 export function OverApplyScreen({ dates }: { dates: string[] }) {
   const session = useSignedInSession();
-  const today = todayString();
+  // 開いた日で読む（入力の途中で日付が変わっても、読み直して入力を消さない）
+  const today = useOpenedDay();
   const month = dates[0]?.slice(0, 7) ?? today.slice(0, 7);
   const state = useServerData(
     async (signal) => {

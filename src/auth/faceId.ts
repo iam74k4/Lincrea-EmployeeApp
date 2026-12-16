@@ -85,7 +85,7 @@ export async function enableFaceId(username: string, refreshToken: string, kind:
     await AsyncStorage.setItem(USER_KEY, username);
     return true;
   } catch (e) {
-    console.log(`[faceid] NG 保存できませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    if (__DEV__) console.log(`[faceid] NG 保存できませんでした: ${e instanceof Error ? e.message : String(e)}`);
     // iPhone は前の鍵を消してから入れるので、どこで失敗しても使えなくする。
     // Android は、確かめの画面でやめると何も入れずに終わり、前の人の鍵がそのまま残っている（消すと、その人が使えなくなる）。
     // 鍵は入れたのに誰の鍵かを書けなかったときだけ、食い違わないように消す
@@ -161,7 +161,7 @@ export async function loginWithFaceId(knownPool: CognitoPool | null = null, expe
       await disableFaceId();
       return { ok: false, reason: 'expired', message: `${kind} でのログインの期限が切れました。パスワードでログインしてください。` };
     }
-    console.log(`[faceid] NG ${e instanceof Error ? e.message : String(e)}`);
+    if (__DEV__) console.log(`[faceid] NG ${e instanceof Error ? e.message : String(e)}`);
     // つながらなかった・返事がなかっただけ（ログインのまま、あとでもう一度）と、それ以外（サーバーが断った・ログイン画面が読めない
     // など。使えなくなった人を、つながらないことにしてログインのまま残さない）を分ける
     if (e instanceof NetworkError) {

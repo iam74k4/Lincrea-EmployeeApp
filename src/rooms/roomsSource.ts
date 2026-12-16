@@ -26,6 +26,7 @@ import {
   updateDemoReservation,
 } from '../demo/demoRooms';
 import type { Reservation, ReservationDraft, Room, RoomRules, RoomSite } from '../models/rooms';
+import { SignInDeclinedError } from '../server/http';
 import { finishSignIn, isSignInFrame, isSignInPage, landedOnCoCoToru, logout, SignInRequiredError, startSignIn, WrongAccountError, type SignInStart } from '../server/cocotoru/client';
 import {
   cancelRoomReservation,
@@ -87,27 +88,24 @@ export async function loadReservation(session: Session, id: string, options: Opt
 /** 予約する（主催者は自分） */
 export async function createReservation(session: Session, draft: ReservationDraft): Promise<void> {
   if (session.demo) createDemoReservation(draft);
-  else await signedIn(session, () => createRoomReservation(draft), NOT_SAVED);
+  else await signedIn(session, () => createRoomReservation(draft), true);
 }
 
 /** 予約を変える */
 export async function updateReservation(session: Session, id: string, draft: ReservationDraft): Promise<void> {
   if (session.demo) updateDemoReservation(id, draft);
-  else await signedIn(session, () => updateRoomReservation(id, draft), NOT_SAVED);
+  else await signedIn(session, () => updateRoomReservation(id, draft), true);
 }
 
 /** 予約を取り消す（CoCoToru では削除。予約は残らない） */
 export async function cancelReservation(session: Session, id: string): Promise<void> {
   if (session.demo) cancelDemoReservation(id);
-  else await signedIn(session, () => cancelRoomReservation(id), NOT_SAVED);
+  else await signedIn(session, () => cancelRoomReservation(id), true);
 }
 
 // ---- サインイン ----
 
-/** CoCoToru にサインインしていない（シートを閉じたときに、読み込みの失敗としてこの文が出る） */
-export { SignInRequiredError as RoomsSignInRequiredError };
-
-/** 読み込みでサインインのシートを閉じたときの文（画面は、この文の失敗に「サインイン」の押し手を出す） */
+/** 読み込みでサインインのシートを閉じたときの文（SignInDeclinedError で投げる。画面は、その種類の失敗に「サインイン」の押し手を出す） */
 export const ROOMS_SIGN_IN_NEEDED = 'CoCoToru へのサインインが必要です。';
 
 /**
@@ -220,13 +218,14 @@ async function roomsBeforeLogin(username: string): Promise<boolean> {
 }
 
 /** CoCoToru を読む。サインインが要れば、シートを出して待ち、サインインできたら一度だけ読み直す */
-async function signedIn<T>(session: Session, work: () => Promise<T>, refused = ROOMS_SIGN_IN_NEEDED): Promise<T> {
+async function signedIn<T>(session: Session, work: () => Promise<T>, write = false): Promise<T> {
   await ensureOwner(session);
   try {
     return await work();
   } catch (e) {
     if (!(e instanceof SignInRequiredError)) throw e;
-    if ((await requestRoomsSignIn()) !== 'ok') throw new SignInRequiredError(refused);
+    // シートを閉じた: 読み込みなら「サインインが要る」の失敗（画面は「サインイン」の押し手を出す）、書き込みなら、書いていないと知らせる
+    if ((await requestRoomsSignIn()) !== 'ok') throw write ? new SignInRequiredError(NOT_SAVED) : new SignInDeclinedError(ROOMS_SIGN_IN_NEEDED);
     return work();
   }
 }

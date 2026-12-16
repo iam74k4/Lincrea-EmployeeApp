@@ -53,7 +53,7 @@ import type { PickedPhoto } from '../platform/photos';
 import { fetchEmployeeRanks } from '../server/ezcraft/ranks';
 import { fetchOrgUnits } from '../server/ezcraft/tims/orgUnits';
 import { fetchEmployeeReadings } from '../server/ezcraft/tims/readings';
-import { serverFetch } from '../server/http';
+import { serverFetch, SignInDeclinedError } from '../server/http';
 import { bindAccount, finishSignIn, isCallback, isSignInFrame, isSignInPage, keepSignIn, LConnectSignInRequiredError, signedInOwner, signOut, startSignIn, withEmailHint } from '../server/lconnect/client';
 import { forgetAwsKeys, putReceipt, receiptUrl } from '../server/lconnect/receipts';
 import {
@@ -330,7 +330,7 @@ export async function openReceiptFile(session: Session, receipt: Extract<Receipt
 
 // ---- サインイン ----
 
-/** 読み込みでサインインのシートを閉じたときの文（画面は、この文の失敗に「サインイン」の押し手を出す） */
+/** サインインのシートを閉じたときの文（SignInDeclinedError で投げる。画面は、その種類の失敗に「サインイン」の押し手を出す） */
 export const VOUCHERS_SIGN_IN_NEEDED = 'L-Connec+ へのサインインが必要です。';
 
 /** サインインしたのが、EZCraft にログインしている人と別の人だった */
@@ -348,7 +348,7 @@ async function signedIn<T>(session: Session, work: () => Promise<T>, { sheet = t
   } catch (e) {
     if (!(e instanceof LConnectSignInRequiredError)) throw e;
     if (!sheet) throw new LConnectSignInRequiredError(SEARCH_SIGN_IN_NEEDED);
-    if ((await requestVouchersSignIn()) !== 'ok') throw new LConnectSignInRequiredError(VOUCHERS_SIGN_IN_NEEDED);
+    if ((await requestVouchersSignIn()) !== 'ok') throw new SignInDeclinedError(VOUCHERS_SIGN_IN_NEEDED);
     return work();
   }
 }

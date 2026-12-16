@@ -105,7 +105,7 @@ export function AttendanceScreen({ month: initialMonth, onMonthChange, empNo, ap
     },
     [session, month, today, empNo, applyNo],
   );
-  useReloadOnFocus(state.reload);
+  useReloadOnFocus(state.reloadIfStale);
   const swipe = useSwipeGroup();
   const loaded = state.data && !state.loading ? state.data : null;
   // 新規申請のシート（右上の＋・日の行の右スワイプ）。閉じるあいだも日を出したままにするため、開いているかと日を分けて持つ

@@ -183,6 +183,7 @@ export function forgetAwsKeys(): void {
   identityId = null;
   keys = null;
   asking = null;
+  urls.clear();
 }
 
 // ---- 置く・見る ----
@@ -208,8 +209,27 @@ export async function putReceipt(bytes: Bytes, mime: string): Promise<string> {
   return name;
 }
 
-/** 領収書を見る URL（15 分だけ使える） */
+/** 作った URL の控え（置き場の名前 → URL と、使い回してよい時刻）。鍵を忘れるときに一緒に忘れる */
+const urls = new Map<string, { url: string; until: number }>();
+/** URL を使い回す長さ（URL は 15 分使える。画像を取りにいく時間を残す） */
+const URL_REUSE_MS = 10 * 60_000;
+
+/**
+ * 領収書を見る URL（15 分だけ使える）。作ってから 10 分は同じ URL を返す: 署名は作るたびに変わるので、毎回作ると
+ * 端末が画像を覚えていても別の画像として取り直す（一覧に戻るたび・読み直すたびに、元の大きさの写真を取り直す）
+ */
 export async function receiptUrl(name: string): Promise<string> {
   const now = new Date();
-  return presignedUrl(await awsKeys(now.getTime()), pathOf(name), now);
+  const kept = urls.get(name);
+  if (kept && kept.until > now.getTime()) return kept.url;
+  const asked = generation;
+  const k = await awsKeys(now.getTime());
+  const url = await presignedUrl(k, pathOf(name), now);
+  // URL は、署名に使った鍵が切れると使えなくなる。途中で鍵を忘れた（サインインし直した・ログアウトした）なら覚えない
+  const until = Math.min(now.getTime() + URL_REUSE_MS, k.expiresAt - 2 * 60_000);
+  if (asked === generation && until > now.getTime()) {
+    if (urls.size >= 200) for (const [key, v] of urls) if (v.until <= now.getTime()) urls.delete(key);
+    if (urls.size < 200) urls.set(name, { url, until });
+  }
+  return url;
 }

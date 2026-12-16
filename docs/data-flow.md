@@ -31,14 +31,21 @@ sequenceDiagram
     Src-->>W: models/ の型（決まりで組み立てた物）
   end
   W-->>H: data
-  H-->>S: { data, loading, refreshing, failure, reload, refresh, setData }
+  H-->>S: { data, loading, refreshing, failure, reload, reloadIfStale, refresh, setData }
 ```
 
 - **deps が変わったら**（月や絞り込みを変えた）前の結果を消して読む。前の月の数字を、新しい月の見出しの下に出さない。
-- **`reload`**（画面に戻ったとき。`useReloadOnFocus`）と **`refresh`**（下に引いたとき）は、前の結果を出したまま読み直す。
+- **`reload`**（書いたあとなど）と **`refresh`**（下に引いたとき）は、前の結果を出したまま読み直す。
   読み直しが失敗したら、前の結果を残したまま `failure` を出す。
+- **画面に戻ったとき**（`useReloadOnFocus` に `reloadIfStale` を渡す）は、古くなっているときだけ読み直す:
+  読んだあとで、この端末から何か書いた（`useWrite` が書くたびに `noteWrite` で数える。失敗した・書けたか分からない書き込みも数える）・
+  読んでから 60 秒たった（`FRESH_MS`。ほかの人の申請・予約が入っているかもしれない）・前の読み込みが失敗した、のどれか（`needsReload`）。
+  詳細を見て戻るだけでは読み直さない。
 - 読み直すと、前の読み込みは止める（`AbortSignal`）。止めたものの結果は画面に出さない。
-- 勤怠の下のタブのように、隠れている画面は読み直さず、見えたときに読み直す（`ScreenVisible`）。
+- 勤怠・会議室予約の下のタブのように、隠れている画面は読まない（`ScreenVisible`）。隠れているあいだに deps が変わったら（月を変えた）、
+  前の結果を消すだけにして、見えたときに読む。見えたときの読み直しも、上の「古くなっているときだけ」。
+- 読み込みの deps に入れる「今日」は、画面を開いた日にする（`useOpenedDay`）。入力のある画面で、日本の日付が変わったとたんに
+  読み直して入力を消さないため（日の登録・残業の一括申請・新規申請・申請の詳細・健康診断の入力）。
 
 ### 失敗の種類と画面での出し方
 
@@ -48,7 +55,8 @@ sequenceDiagram
 | `SessionExpiredError` | EZCraft のログインが切れた | その場で入り直す（下の「ログインが切れたとき」）。ログアウトしたときは何も出さない（ログイン画面へ戻る） |
 | `Error(LOGIN_NEEDED)`・`Error(STILL_EXPIRED)` | 入り直しのシートを閉じた・入り直したのにまた切れていた | 「いま使えません」・その文・「読み直す」（もう一度読むと、また入り直しを聞く） |
 | `ServerError`・`ShapeError`・`TooManyRowsError`（EZCraft）、`CoCoToruError`・`CoCoToruShapeError`、`LConnectError`・`LConnectShapeError` | サーバーが断った・返事の形が違った・件数の上限で切られた | 「いま使えません」・その文・「読み直す」（`failure.kind === 'server'`）。サーバーの文（SQL の誤りなど）は出さない |
-| `SignInRequiredError`（CoCoToru）・`LConnectSignInRequiredError` | CoCoToru・L-Connec+ にサインインしていない | サインインのシートを出して待ち、できたら一度だけ読み直す。閉じたら「サインインが必要です」と「サインイン」の押し手（`RoomsLoaded`・`VouchersLoaded`） |
+| `SignInRequiredError`（CoCoToru）・`LConnectSignInRequiredError` | CoCoToru・L-Connec+ にサインインしていない | サインインのシートを出して待ち、できたら一度だけ読み直す（`roomsSource`・`vouchersSource` の中で受ける） |
+| `SignInDeclinedError`（`server/http.ts`） | 読み込みの途中で出したサインインのシートを閉じた | 「サインインが必要です」と「サインイン」の押し手（`RoomsLoaded`・`VouchersLoaded`。`failure.kind === 'signIn'`。文の一致では見分けない） |
 | `CanceledError` | 呼んだ側が止めた | 出さない |
 
 文は `describeError`（`server/http.ts`）がそろえる。英語の通信の誤り（「Network request failed」など）はそのまま出さない。
@@ -88,8 +96,9 @@ sequenceDiagram
 ```
 
 - **送り直さない。** 送ったあとに通信が切れたら、相手が受け付けたか分からない。2 回書くおそれがあるので、送り直さずに読み直してもらう。
-  - EZCraft: `commit` の返事が来なければ `WriteUnknownError`（`server/ezcraft/session/write.ts`）。
-  - L-Connec+: 送り始めてから切れた・アプリの待ちすぎ・API Gateway の 504 は `LConnectUnsureError`。受け付けた返事（2xx）の本文が途中で切れたら、書けたものとする。
+  - EZCraft: `commit` の返事が分からなければ（返事が来ない・サーバーの側の失敗・読めない返事）`WriteUnknownError`（`server/ezcraft/session/write.ts`）。
+  - L-Connec+: 送り始めてから切れた・アプリの待ちすぎ・API Gateway の 504・L-Connec+ の断りの文がないサーバーの側の失敗（500・502・503 …）は `LConnectUnsureError`。
+    受け付けた返事（2xx）は、本文が途中で切れても、JSON でなくても、書けたものとする（失敗にすると、送り直して二重になる）。
 - **ログインの切れで送り直すのはよい。** EZCraft・CoCoToru・L-Connec+（API Gateway の 401）は、ログインが切れているとき最初の通信で断り、何も書かないので、入り直してから一度だけ送り直す。
 - 入力の確かめの順と文は、Web 版のページと同じ（`apply/applyRules.ts`・`vouchers/voucherRules.ts`・`rooms/roomRules.ts` など）。
 - 書きかけの画面を閉じようとしたら確かめる（`useUnsavedGuard`。[screens.md](screens.md#共通の決まり)）。
@@ -366,7 +375,7 @@ sequenceDiagram
   R->>S3: PUT public/<英数字 16 字>.jpg（SigV4 の署名）
   S3-->>R: 200
   R-->>S: 置いた名前（申請にはこの名前だけを送る）
-  Note over S,S3: 見るときは 15 分だけ使える署名付き URL を作る。<br/>開くときは決まった名前（領収書.jpg など）で端末のプレビューへ
+  Note over S,S3: 見るときは 15 分だけ使える署名付き URL を作る（10 分は同じ URL を使い回す）。<br/>開くときは決まった名前（領収書.jpg など）で端末のプレビューへ
 ```
 
 SigV4 の署名は自前で書き、AWS の説明の例と RFC 4231 でテストしている（`src/__tests__/lconnect-write-test.ts`）。

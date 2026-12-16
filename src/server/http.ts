@@ -19,6 +19,12 @@ export class NetworkError extends Error {
   }
 }
 
+/**
+ * つないだ先（CoCoToru・L-Connec+）へのサインインを、本人がしなかった（読み込みの途中で出したシートを閉じた）。
+ * 画面は、この種類の失敗に「サインイン」の押し手を出す（文の一致では見分けない）。message はそのまま画面に出してよい
+ */
+export class SignInDeclinedError extends Error {}
+
 /** サーバーの返事が、待てる長さのうちに来なかった */
 export class TimeoutError extends NetworkError {
   constructor() {

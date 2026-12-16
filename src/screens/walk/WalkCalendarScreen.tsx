@@ -30,7 +30,7 @@ export function WalkCalendarScreen() {
   const c = useColors();
   const today = todayString();
   const data = useServerData((signal) => loadWalkCalendar(session, today, { signal }), [session]);
-  useReloadOnFocus(data.reload);
+  useReloadOnFocus(data.reloadIfStale);
   const week = currentWalkWeek(today);
 
   return (

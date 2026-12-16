@@ -13,7 +13,7 @@ import { hhmm, leaveAmount, minutesOf } from '../../attendance/timsRules';
 import { Badge, Button, Empty, Loaded, Note, Row, Screen, Section, Segmented, TextArea } from '../../components/ui/kit';
 import { DateField, MultiDateField, nowMinutes, SelectField, TimeRange } from '../../components/ui/pickers';
 import { dateLabel } from '../../core/calendar';
-import { useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
+import { useOpenedDay, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { todayString } from '../../core/clock';
 import type { LeaveBalance, TimsPerson } from '../../models/attendance';
@@ -55,7 +55,7 @@ export function ApplyHomeScreen() {
     },
     [session, today, filter],
   );
-  useReloadOnFocus(state.reload);
+  useReloadOnFocus(state.reloadIfStale);
   // 自分の申請は 300 件まで並ぶので、見えている行だけを描く一覧にする（絞り込みは一覧の上）
   return (
     <ApplyList
@@ -81,7 +81,8 @@ export function ApplyHomeScreen() {
 
 export function NewApplyScreen({ form, date }: { form: ApplyForm; date?: string }) {
   const session = useSignedInSession();
-  const today = todayString();
+  // 開いた日で読む（入力の途中で日付が変わっても、読み直して入力を消さない）
+  const today = useOpenedDay();
   const state = useServerData(
     async (signal) => {
       const [me, kinds] = await Promise.all([loadTimsMe(session, today, { signal }), loadKinds(session, form, { signal })]);
@@ -316,7 +317,8 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
 
 export function ApplyDetailScreen({ applyNo }: { applyNo: number }) {
   const session = useSignedInSession();
-  const today = todayString();
+  // 開いた日で読む（コメントを入れている途中で日付が変わっても、読み直して消さない）
+  const today = useOpenedDay();
   const state = useServerData(
     async (signal) => {
       const me = await loadTimsMe(session, today, { signal });

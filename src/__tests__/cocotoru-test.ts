@@ -9,7 +9,7 @@ import type { Session } from '../auth/login';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { clearCookies } from '../platform/cookies';
-import { CanceledError } from '../server/http';
+import { CanceledError, SignInDeclinedError } from '../server/http';
 
 import {
   accountMatch,
@@ -53,7 +53,6 @@ import {
   loadRoomsBase,
   ROOMS_SIGN_IN_NEEDED,
   roomsAccount,
-  RoomsSignInRequiredError,
   startRoomsSignIn,
   suggestedRoomsUserId,
   usesSampleRooms,
@@ -710,7 +709,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
     await settle();
     settleRoomsSignIn('cancel');
     const error = await loading;
-    expect(error).toBeInstanceOf(RoomsSignInRequiredError);
+    expect(error).toBeInstanceOf(SignInDeclinedError);
     expect((error as Error).message).toBe(ROOMS_SIGN_IN_NEEDED);
   });
 

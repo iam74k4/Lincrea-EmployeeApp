@@ -46,7 +46,7 @@ export async function stepsOn(day: string): Promise<number | null> {
     return await native.stepsOnDay(day);
   } catch (e) {
     access = null; // 次はもう一度許可を求める
-    console.log(`[health] NG ${e instanceof Error ? e.message : String(e)}`);
+    if (__DEV__) console.log(`[health] NG ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }

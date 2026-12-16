@@ -196,6 +196,12 @@ describe('inTransaction（ページの beginTrans → 書く → commit と同�
     expect(paths().filter((p) => p.endsWith('/insert/'))).toHaveLength(1);
   });
 
+  it('commit がサーバーの側の失敗（500）で返っても、書けたかは分からないので WriteUnknownError（「再度お試し」にしない）', async () => {
+    serve({ '/procedure/BigData/commit/': 500 });
+    await expect(inTransaction(SCREEN, ['t_attendance'], (w) => w.insert('t_attendance', [{ emp_no: 'E1' }]))).rejects.toBeInstanceOf(WriteUnknownError);
+    expect(paths().filter((p) => p.endsWith('/commit/'))).toHaveLength(1);
+  });
+
   it('条件のない update・delete は送らない（全部の行を書き換えない）', async () => {
     serve();
     await expect(inTransaction(SCREEN, [], (w) => w.deleteWhere('t_attendance', sql`  where  `))).rejects.toThrow('条件がありません');

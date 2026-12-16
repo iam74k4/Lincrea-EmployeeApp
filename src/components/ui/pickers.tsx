@@ -577,7 +577,8 @@ export function SearchField<T>({
   const c = useColors();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [state, setState] = useState<{ items: Found<T>[]; error: string; loading: boolean }>({ items: [], error: '', loading: false });
+  // query: いま出ている結果を探した文字（打ち替えた直後は、まだ前の文字の結果が出ている）
+  const [state, setState] = useState<{ items: Found<T>[]; error: string; loading: boolean; query: string }>({ items: [], error: '', loading: false, query: '' });
   // いくつも選ぶときに、印を付けたもの（押した順。まとめて選ぶ行は、その全員）
   const [picked, setPicked] = useState<FoundOne<T>[]>([]);
   const many = onPickMany !== undefined;
@@ -587,8 +588,8 @@ export function SearchField<T>({
     const timer = setTimeout(() => {
       setState((s) => ({ ...s, loading: true, error: '' }));
       search(text, controller.signal).then(
-        (items) => !controller.signal.aborted && setState({ items, error: '', loading: false }),
-        (e: unknown) => !controller.signal.aborted && setState({ items: [], error: e instanceof Error ? e.message : String(e), loading: false }),
+        (items) => !controller.signal.aborted && setState({ items, error: '', loading: false, query: text }),
+        (e: unknown) => !controller.signal.aborted && setState({ items: [], error: e instanceof Error ? e.message : String(e), loading: false, query: text }),
       );
     }, 250);
     return () => {
@@ -612,7 +613,8 @@ export function SearchField<T>({
     setOpen(false);
   };
   const submit = () => {
-    if (state.loading || state.items.length !== 1) return;
+    // 打ち替えてから探し終わるまでは、前の文字の結果が出ている。それを確定キーで選ばない
+    if (state.loading || state.query !== text || state.items.length !== 1) return;
     const only = state.items[0];
     if (!many) return pick(only);
     // 次の人をすぐ打てるように、探す文字を空にする（印はもう付いていれば外さない）

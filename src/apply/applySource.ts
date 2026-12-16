@@ -24,7 +24,7 @@ import {
 import { companyHolidays, fetchFurikyu, fetchSpecials, fetchTimsPerson, nowStamp, sendTimsMail, TIMS_TABLES, timsUrl, type ReadOptions } from '../server/ezcraft/tims/common';
 import { grantCompDay, markCompDay, removeCompDay } from '../server/ezcraft/tims/day';
 import { TIMS_APPLY } from '../server/ezcraft/screens';
-import { inTransaction, type Writer } from '../server/ezcraft/session/write';
+import { inTransaction, WriteUnknownError, type Writer } from '../server/ezcraft/session/write';
 import type { Session } from '../auth/login';
 import { computeLeaveBalance, computeLeaveBalances, rebuildMonth } from '../attendance/timsSource';
 import { addDays, baseMinutes, compDayGrantOf, daysOfRange, holidayWorkKindOf, isAbsenceType, isOffDay, monthEnd, overMinutesOf, shiftMonth, workTypeOf } from '../attendance/timsRules';
@@ -51,7 +51,7 @@ import {
   type MailFacts,
 } from './applyRules';
 import { dashed, slash } from '../core/calendar';
-import { describeError, NetworkError, SessionExpiredError } from '../server/http';
+import { describeError, SessionExpiredError } from '../server/http';
 
 /** 申請を止める誤り（画面にそのまま出す文） */
 export class ApplyError extends Error {}
@@ -172,7 +172,7 @@ export type OverDay = { date: string; tmFrom: number; tmTo: number };
 
 /**
  * まとめて出した申請の 1 日分の結果（error は出せなかった理由。出せた日は null）。
- * unsure は、つながりが切れて答えが分からなかった日（サーバーには届いて、申請できていることがある）
+ * unsure は、書き込みを確定する返事が分からなかった日（サーバーには届いて、申請できていることがある）
  */
 export type BulkResult = { date: string; error: string | null; unsure?: boolean };
 
@@ -200,7 +200,8 @@ export async function submitApplies(
     } catch (e) {
       if (e instanceof SessionExpiredError) throw e;
       const error = describeError(e);
-      results.push({ date: draft.from, error, unsure: error === new NetworkError().message });
+      // 書けたか分からないのは、commit の返事が分からなかったときだけ（その前の通信の失敗は、何も残らない）
+      results.push({ date: draft.from, error, unsure: e instanceof WriteUnknownError });
     }
   }
   return results;

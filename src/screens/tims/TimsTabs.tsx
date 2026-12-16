@@ -52,9 +52,9 @@ export function TimsTabs({ tab: asked, onTab, month: initialMonth }: { tab: Tims
     async (signal) => (approver && me.data ? (await loadPending(session, me.data, false, '', { signal })).filter((it) => it.status === '申請中').length : 0),
     [session, approver, me.data],
   );
-  useReloadOnFocus(pending.reload);
-  // 承認のタブから離れたら、数を読み直す（承認した分を減らす）
-  const reloadPending = pending.reload;
+  useReloadOnFocus(pending.reloadIfStale);
+  // 承認のタブから離れたら、数を読み直す（承認した分を減らす。何も書いていなければ読まない）
+  const reloadPending = pending.reloadIfStale;
   const lastTab = useRef(tab);
   useEffect(() => {
     if (lastTab.current === 'approval' && tab !== 'approval') reloadPending();

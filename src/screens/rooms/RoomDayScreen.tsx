@@ -51,7 +51,7 @@ function RoomDay({ room, siteName, rules, initialDate, change }: { room: Room; s
     initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? roomDayFrom(initialDate, rules) : firstRoomDay(today, rules, clock),
   );
   const day = useServerData((signal) => loadRoomDay(session, room.id, date, { signal }), [session, room.id, date]);
-  useReloadOnFocus(day.reload);
+  useReloadOnFocus(day.reloadIfStale);
   const now = nowOn(date, today, clock);
   // 見るだけの会議室・過ぎた日・予約できる期間より先の日・今日の予約できる時間が残っていないときは、予約できない
   const viewOnly = !isBookable(room);

@@ -168,7 +168,7 @@ export async function logout(): Promise<void> {
     // 電波がないときに、ログアウトのボタンを押したまま待たせない（サーバーのログインは、期限で切れる）
     await fetch(`${SERVER_URL}/logout`, { credentials: 'include' }, 5_000);
   } catch (e) {
-    console.log(`[logout] NG ${e instanceof Error ? e.message : String(e)}`);
+    if (__DEV__) console.log(`[logout] NG ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -199,7 +199,7 @@ function authenticateWithCognito(
     user.authenticateUser(details, {
       onSuccess: (session: CognitoUserSession) => resolve(tokensOf(session)),
       onFailure: (err: { code?: string; message?: string }) => {
-        console.log(`[login] NG Cognito: ${err?.code ?? 'unknown'} ${err?.message ?? ''}`);
+        if (__DEV__) console.log(`[login] NG Cognito: ${err?.code ?? 'unknown'} ${err?.message ?? ''}`);
         if (err?.message === 'Password attempts exceeded') {
           reject(new LoginError('ログインの試行回数が上限を超えました。しばらく待ってからお試しください。'));
         } else if (err?.code === 'NotAuthorizedException' || err?.code === 'UserNotFoundException') {
@@ -233,7 +233,7 @@ function refreshWithCognito(
   return new Promise((resolve, reject) => {
     user.refreshSession(new CognitoRefreshToken({ RefreshToken: refreshToken }), (err: { code?: string; message?: string } | null, session: CognitoUserSession | null) => {
       if (err || !session) {
-        console.log(`[login] NG Cognito (鍵): ${err?.code ?? 'unknown'} ${err?.message ?? ''}`);
+        if (__DEV__) console.log(`[login] NG Cognito (鍵): ${err?.code ?? 'unknown'} ${err?.message ?? ''}`);
         // 鍵の期限が切れた・取り消された（パスワードを変えた、管理者がログアウトさせた など）
         if (err?.code === 'NotAuthorizedException') {
           reject(new RefreshExpiredError('生体認証でのログインの期限が切れました。パスワードでログインしてください。'));

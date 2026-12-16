@@ -40,7 +40,7 @@ export function KosuScreen({ month, onMonthChange }: { month: string; onMonthCha
     };
   }, []);
   const state = useServerData((signal) => loadMonthWork(session, month, today, { signal }), [session, month, today]);
-  useReloadOnFocus(state.reload);
+  useReloadOnFocus(state.reloadIfStale);
   const pick = (v: KosuView) => {
     picked.current = true;
     setView(v);

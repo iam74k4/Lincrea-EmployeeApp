@@ -192,7 +192,7 @@ async function ensureChannel(): Promise<void> {
       importance: Notifications.AndroidImportance.DEFAULT,
     });
   } catch (e) {
-    console.log(`[reminder] NG 通知のチャンネルを作れませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    if (__DEV__) console.log(`[reminder] NG 通知のチャンネルを作れませんでした: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 

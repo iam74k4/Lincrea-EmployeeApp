@@ -21,7 +21,7 @@ export function VouchersScreen() {
   const session = useSignedInSession();
   const home = useServerData((signal) => loadVoucherHome(session, { signal }), [session]);
   // わたす・申請・判定から戻ったら、残りと履歴を読み直す
-  useReloadOnFocus(home.reload);
+  useReloadOnFocus(home.reloadIfStale);
   // 履歴は、下まで送ると続きを読む（Web 版と同じ）
   const more = useMoreItems(home.data?.history ?? null, useCallback((offset: number) => loadMoreHistory(session, offset), [session]));
   const renderItem = useCallback((h: VoucherHistory, first: boolean) => <HistoryRow h={h} first={first} />, []);

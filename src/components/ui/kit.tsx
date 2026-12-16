@@ -312,7 +312,7 @@ export function Loaded<T>({
 }) {
   const c = useColors();
   if (data === null) {
-    if (failure) return <UnavailableView kind={failure.kind} message={failure.message} onRetry={onRetry} />;
+    if (failure) return <UnavailableView kind={failure.kind === 'offline' ? 'offline' : 'server'} message={failure.message} onRetry={onRetry} />;
     return <ActivityIndicator style={styles.spinner} color={c.textSecondary} accessibilityLabel="読み込み中" />;
   }
   return (

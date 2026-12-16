@@ -14,7 +14,7 @@ import { Icon } from '../../platform/icons';
 import { useSession } from '../../session/SessionContext';
 import type { UnitFound } from '../../vouchers/peopleSearch';
 import { dayOf, isIncrease, judgmentTone, KIND_LABEL, peopleLabel, signedYen, statusTone, timeOf, yen } from '../../vouchers/voucherRules';
-import { receiptImageUri, usesSampleVouchers, VOUCHERS_SIGN_IN_NEEDED } from '../../vouchers/vouchersSource';
+import { receiptImageUri, usesSampleVouchers } from '../../vouchers/vouchersSource';
 
 /** 社員を探す欄のヒント */
 export const PEOPLE_HINT = '名前・かな・社員番号・部署で探す';
@@ -132,7 +132,7 @@ export function VouchersLoaded<T>({
   children: (data: T) => ReactNode;
 }) {
   const c = useColors();
-  if (data === null && failure?.message === VOUCHERS_SIGN_IN_NEEDED) {
+  if (data === null && failure?.kind === 'signIn') {
     return (
       <View style={styles.signIn}>
         <Text style={[styles.signInTitle, { color: c.text }]} accessibilityRole="header">

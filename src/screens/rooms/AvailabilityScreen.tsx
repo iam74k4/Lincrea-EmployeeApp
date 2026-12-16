@@ -47,7 +47,7 @@ function SiteDay({ sites, rooms, rules, refreshBase }: { sites: RoomSite[]; room
   // 今日が会議室の日でない（土日・祝日 など）か、予約できる時間を過ぎていれば、次の会議室の日から
   const [date, setDate] = useState(() => firstRoomDay(today, rules, clock));
   const day = useServerData((signal) => loadSiteDay(session, siteId, date, { signal }), [session, siteId, date]);
-  useReloadOnFocus(day.reload);
+  useReloadOnFocus(day.reloadIfStale);
   const siteRooms = useMemo(() => rooms.filter((r) => r.siteId === siteId), [rooms, siteId]);
   const now = nowOn(date, today, clock);
   const bookable = canBookOn(date, today, now, rules);

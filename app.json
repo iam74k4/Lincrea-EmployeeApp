@@ -19,9 +19,7 @@
       },
       "infoPlist": {
         "NSHealthShareUsageDescription": "Walk the Talk に登録する歩数を、ヘルスケアから読み取ります。",
-        "NSHealthUpdateUsageDescription": "LINCREA はヘルスケアにデータを書き込みません（Walk the Talk に登録する歩数を、読み取るだけです）。",
-        "NSCameraUsageDescription": "ページでファイルを添付するときに、写真を撮るために使います。",
-        "NSMicrophoneUsageDescription": "ページでファイルを添付するときに、動画を撮るために使います。"
+        "NSHealthUpdateUsageDescription": "LINCREA はヘルスケアにデータを書き込みません（Walk the Talk に登録する歩数を、読み取るだけです）。"
       },
       "privacyManifests": {
         "NSPrivacyCollectedDataTypes": [

@@ -26,7 +26,7 @@ export function WalkHomeScreen() {
     },
     [session],
   );
-  useReloadOnFocus(home.reload);
+  useReloadOnFocus(home.reloadIfStale);
 
   const found = home.data?.found ?? null;
   const place = found ? arrivalText(found.arrivals, found.totalSteps) : null;

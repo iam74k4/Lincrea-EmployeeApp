@@ -25,7 +25,7 @@ export function ApprovalScreen() {
     },
     [session, today, withApproved, query],
   );
-  useReloadOnFocus(state.reload);
+  useReloadOnFocus(state.reloadIfStale);
   // 選んだもののうち、いま一覧に出ているもの（検索や読み直しで消えたものは数えない）
   const visibleSelected = state.data ? state.data.items.filter((it) => selected.has(applyKey(it))).length : 0;
 

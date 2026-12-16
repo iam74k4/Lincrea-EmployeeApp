@@ -48,6 +48,9 @@ jest.mock('expo-crypto', () => ({
   CryptoEncoding: { BASE64: 'base64' },
   getRandomBytes: (n: number) => new Uint8Array(n).fill(7),
   digestStringAsync: async () => 'ab+/cd==',
+  // 領収書の URL の署名（SHA-256）。試験の置き換えの中では、外の import を使えない（jest.mock は先に動く）
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  digest: async (_: string, data: Uint8Array) => Uint8Array.from(require('crypto').createHash('sha256').update(data).digest()).buffer,
 }));
 
 /** モジュールの中の控え（メモリ）を毎回まっさらにして読み込む */
@@ -228,8 +231,29 @@ describe('書き込み', () => {
     const client = await signedIn();
     reply(400, { statusCode: 400, message: '所有金券が不足しています。' });
     await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: '所有金券が不足しています。', status: 400 });
+    reply(403, { message: 'Forbidden' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: 'L-Connec+ で処理できませんでした。しばらくしてから再度お試しください。', status: 403 });
+    // サーバーの側の失敗でも、L-Connec+ の文があれば、それを見せる
+    reply(500, { message: '承認者が見つかりません。' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: '承認者が見つかりません。', status: 500 });
+  });
+
+  it('サーバーの側の失敗（5xx）で L-Connec+ の文がなければ、途中まで書けたかもしれないので「確かめられなかった」', async () => {
+    const client = await signedIn();
     reply(500, { message: 'Internal server error' });
-    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: 'L-Connec+ で処理できませんでした。しばらくしてから再度お試しください。', status: 500 });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    mockReplies.push({ status: 502, body: '<html>Bad Gateway</html>' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    mockReplies.push({ status: 503, body: '', bodyLost: true });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+  });
+
+  it('受け付けた返事（2xx）の本文が JSON でなくても、書けたことにする（失敗にすると、送り直して二重になる）', async () => {
+    const client = await signedIn();
+    mockReplies.push({ status: 200, body: 'OK' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).resolves.toBeNull();
+    mockReplies.push({ status: 201, body: '<html></html>' });
+    await expect(client.sendJson('POST', '/money-ticket/apply', {})).resolves.toBeNull();
   });
 
   it('返事を待ちきれなかったら、送り直さずに「確かめられなかった」', async () => {
@@ -296,6 +320,32 @@ describe('領収書の置き場の鍵', () => {
     ]);
     expect(await receipts.awsKeys(now)).toBe(a);
     expect(mockCalls).toHaveLength(3);
+  });
+
+  it('領収書を見る URL は、作ってしばらくは同じもの（端末が画像を覚えていれば取り直さない）。鍵を忘れたら作り直す', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const receipts = freshReceipts();
+    jest.useFakeTimers({ now: new Date('2026-12-16T03:00:00Z') });
+    try {
+      reply(200, tokens('id-1'));
+      reply(200, { IdentityId: 'ap-northeast-1:abc' });
+      reply(200, credentials());
+      const first = await receipts.receiptUrl('abcdefgh12345678.jpg');
+      expect(first).toContain('/public/abcdefgh12345678.jpg?');
+      jest.setSystemTime(new Date('2026-12-16T03:09:00Z'));
+      expect(await receipts.receiptUrl('abcdefgh12345678.jpg')).toBe(first);
+      // 10 分を過ぎたら作り直す（署名の時刻が変わる）
+      jest.setSystemTime(new Date('2026-12-16T03:11:00Z'));
+      const second = await receipts.receiptUrl('abcdefgh12345678.jpg');
+      expect(second).not.toBe(first);
+      receipts.forgetAwsKeys();
+      reply(200, { IdentityId: 'ap-northeast-1:def' });
+      reply(200, credentials());
+      jest.setSystemTime(new Date('2026-12-16T03:12:00Z'));
+      expect(await receipts.receiptUrl('abcdefgh12345678.jpg')).not.toBe(second);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('もらっている途中で忘れたら（サインインし直した・ログアウトした）、その鍵は覚えない', async () => {
