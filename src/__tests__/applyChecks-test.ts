@@ -62,30 +62,18 @@ describe('入力だけで分かる確かめ（デモでも通す）', () => {
 describe('まとめて残業申請', () => {
   const approver = { empNo: 'bs000002', name: '承認 者' };
   const demo = { username: 'appreview', demo: true };
-  const none = { from: 0, to: 0 };
-  const lunch = { from: 720, to: 780 };
-  const day = (start: number, end: number, breaks: { from: number; to: number }[], workMinutes: number, overMinutes: number) => ({
-    start,
-    end,
-    breaks,
-    leave1Span: none,
-    leave2Span: none,
-    workMinutes,
-    overMinutes,
+  const day = (start: number, end: number, overMinutes: number) => ({ start, end, overMinutes });
+
+  test('初めに入れる時刻は、出勤から退勤まで（残業の分だけでなく、勤務の始まりから）', () => {
+    // 9:00〜19:00、残業 1:30 → 9:00〜19:00（17:30〜19:00 ではない）
+    expect(overtimeSpan(day(540, 1140, 90))).toEqual({ tmFrom: 540, tmTo: 1140 });
+    // 早出の日（8:00〜17:30）も、記録の出勤から
+    expect(overtimeSpan(day(480, 1050, 60))).toEqual({ tmFrom: 480, tmTo: 1050 });
   });
 
-  test('初めに入れる時刻は、所定（勤務 − 残業）に届いた時刻から退勤まで', () => {
-    // 9:00〜19:00、昼休み 1 時間 → 働いたのは 9:00、残業 1:30 → 17:30〜19:00
-    expect(overtimeSpan(day(540, 1140, [lunch], 540, 90))).toEqual({ tmFrom: 1050, tmTo: 1140 });
-    // 早出の日（8:00〜17:30）も、記録のとおりに数える → 16:30〜17:30
-    expect(overtimeSpan(day(480, 1050, [lunch], 510, 60))).toEqual({ tmFrom: 990, tmTo: 1050 });
-    // 所定に届いたのが休憩の始まりなら、休憩の終わりから（9:00〜19:00、休憩 16:30〜17:00 → 17:00〜19:00）
-    expect(overtimeSpan(day(540, 1140, [{ from: 990, to: 1020 }], 570, 120))).toEqual({ tmFrom: 1020, tmTo: 1140 });
-  });
-
-  test('数えられない日（記録の数が合わない・残業がない）は空にする', () => {
-    expect(overtimeSpan(day(540, 1140, [lunch], 900, 100))).toBeNull();
-    expect(overtimeSpan(day(540, 1080, [lunch], 480, 0))).toBeNull();
+  test('残業がない日・記録がそろわない日（退勤が出勤より後でない）は空にする', () => {
+    expect(overtimeSpan(day(540, 1080, 0))).toBeNull();
+    expect(overtimeSpan(day(540, 0, 60))).toBeNull();
   });
 
   test('1 日ずつ申請し、出せなかった日は理由を残して次の日へ進む（デモ。出した日は勤務表の「要申請」が消える）', async () => {
@@ -94,7 +82,8 @@ describe('まとめて残業申請', () => {
     expect(missing.length).toBeGreaterThanOrEqual(2);
     const [a, b] = missing;
     const span = overtimeSpan(a.record!)!;
-    expect(span).toEqual({ tmFrom: 1050, tmTo: 1080 });
+    // デモの残業の日は 9:00〜18:00
+    expect(span).toEqual({ tmFrom: 540, tmTo: 1080 });
     const results = await submitOverApplies(
       demo,
       DEMO_TIMS_PERSON,
@@ -170,8 +159,8 @@ describe('日の画面から残業申請へ', () => {
     const form = await loadDay(demo, DEMO_TIMS_PERSON.empNo, day.date, today, viewer);
     expect(form.overToApply).toBe(day.record!.overMinutes);
     const record = await loadDayRecord(demo, DEMO_TIMS_PERSON.empNo, day.date);
-    expect(overtimeSpan(record!)).toEqual({ tmFrom: 1050, tmTo: 1080 });
-    await submitApply(demo, DEMO_TIMS_PERSON, { form: 'frmApply_zangyo', kind: '残業', from: day.date, to: day.date, transferDate: '', tmFrom: 1050, tmTo: 1080, reason: '見本', remarks: '' }, { empNo: 'bs000002', name: '承認 者' }, null);
+    expect(overtimeSpan(record!)).toEqual({ tmFrom: 540, tmTo: 1080 });
+    await submitApply(demo, DEMO_TIMS_PERSON, { form: 'frmApply_zangyo', kind: '残業', from: day.date, to: day.date, transferDate: '', tmFrom: 540, tmTo: 1080, reason: '見本', remarks: '' }, { empNo: 'bs000002', name: '承認 者' }, null);
     const after = await loadDay(demo, DEMO_TIMS_PERSON.empNo, day.date, today, viewer);
     expect(after.overToApply).toBe(0);
     // 出した残業申請は、日の画面の「申請」の欄に申請中で並ぶ

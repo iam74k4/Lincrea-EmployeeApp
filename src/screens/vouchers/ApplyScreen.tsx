@@ -1,5 +1,5 @@
 // 金券精算申請の詳細: 金券使用額と状態・申請情報・領収書・被配分者・承認状況。
-// 承認する側で開いた未判定の申請は、下に「判定する」を出す（判定は L-Connec+ に送る。審査用のデモは見本だけを変える）。
+// 承認する側で開いた未判定の申請は、下に「判定」を出す（判定は L-Connec+ に送る。審査用のデモは見本だけを変える）。
 import { Stack } from 'expo-router';
 
 import { Button, Empty, Screen } from '../../components/ui/kit';
@@ -20,7 +20,7 @@ export function ApplyScreen({ id }: { id: string }) {
   const a = one.data?.a ?? null;
   const canJudge = a !== null && a.myTurn && canWriteVouchers(session);
   return (
-    <Screen refreshing={one.refreshing} onRefresh={one.refresh} footer={canJudge ? <Button title="判定する" onPress={() => openJudge(a.id)} /> : undefined}>
+    <Screen refreshing={one.refreshing} onRefresh={one.refresh} footer={canJudge ? <Button title="判定" onPress={() => openJudge(a.id)} /> : undefined}>
       <Stack.Screen options={{ title: '申請の詳細' }} />
       <VouchersNote />
       <VouchersLoaded data={one.data} failure={one.failure} loading={one.loading} onRetry={one.reload}>

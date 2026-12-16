@@ -96,7 +96,7 @@ function ApproverForm({ applicant, viewer, date, forMonth, busy, onSubmit, onClo
         {second ? <Button title="第2承認者を外す" kind="secondary" onPress={() => setSecond(null)} disabled={busy} /> : null}
         <Note text="第2承認者を選ばなければ、第1承認者の承認で終わります。" />
         <Button
-          title="申請する"
+          title="申請"
           busy={busy}
           onPress={() => {
             if (!first) {

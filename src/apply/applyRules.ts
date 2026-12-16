@@ -3,7 +3,6 @@
 import type { Approver } from '../models/employee';
 import type { ApplyChange, ApplyStatus, DayRecord, PendingItem, Stamp, WorkApply } from '../models/attendance';
 import { slash } from '../core/calendar';
-import { workMinutesOf } from '../attendance/timsRules';
 
 /** 承認・却下で書く物（理由は呼ぶ側が足す） */
 export type ApprovalStep = Omit<ApplyChange, 'comment'>;
@@ -67,7 +66,7 @@ export function fieldsOf(form: ApplyForm, kind: string) {
 }
 
 /**
- * 入力だけで分かる問題（サーバーに聞かない）。なければ null。画面は「申請へ進む」で、承認者を選ぶ前に確かめる。
+ * 入力だけで分かる問題（サーバーに聞かない）。なければ null。画面は「次へ」で、承認者を選ぶ前に確かめる。
  * 出す処理（applySource の checkDraft）も同じ物で止める。並びは画面の上からの順（休日出勤日・日付・終了日・時刻・理由）
  */
 export function draftProblem(draft: ApplyDraft): string | null {
@@ -119,32 +118,13 @@ export function overlapMessage(draft: ApplyDraft, hits: readonly WorkApply[]): s
 }
 
 /**
- * まとめて残業申請で、日ごとに初めに入れておく時刻。残業は、その日に働いた時間のうち所定（勤務 − 残業の分）を超えた分なので、
- * 出勤から休憩・時間単位の休暇を除いて数え、所定に届いた時刻から退勤までにする（早出の日・休憩を挟む日も、記録のとおりに数える）。
- * 届いた時刻が休憩の中や始まりなら、休憩の終わりからにする。数えても届かない（記録の数が合わない）日は null（画面で入れてもらう）
+ * 残業申請（1 件ずつ・まとめて）に初めに入れておく時刻。その日の出勤から退勤まで（残業の分だけでなく、勤務の始まりから終わりまでを申請する）。
+ * 残業がない日・退勤が出勤より後でない（記録がそろっていない）日は null（画面で入れてもらう）
  */
-export function overtimeSpan(
-  record: Pick<DayRecord, 'start' | 'end' | 'breaks' | 'leave1Span' | 'leave2Span' | 'workMinutes' | 'overMinutes'>,
-): { tmFrom: number; tmTo: number } | null {
+export function overtimeSpan(record: Pick<DayRecord, 'start' | 'end' | 'overMinutes'>): { tmFrom: number; tmTo: number } | null {
   const { start, end, overMinutes } = record;
   if (overMinutes <= 0 || end <= start) return null;
-  const base = record.workMinutes - overMinutes;
-  const spans = [...record.breaks, record.leave1Span, record.leave2Span].filter((s) => s.to > s.from);
-  for (let t = start; t < end; t++) {
-    if (workMinutesOf(start, t, spans) < base) continue;
-    let from = t;
-    for (let moved = true; moved; ) {
-      moved = false;
-      for (const s of spans) {
-        if (s.from <= from && from < s.to) {
-          from = s.to;
-          moved = true;
-        }
-      }
-    }
-    return from < end ? { tmFrom: from, tmTo: end } : null;
-  }
-  return null;
+  return { tmFrom: start, tmTo: end };
 }
 
 /** 'H:MM' */

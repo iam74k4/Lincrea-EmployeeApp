@@ -49,7 +49,7 @@ module.exports = [
   { name: 'tims', steps: tims },
   { name: 'tims-copy', steps: async (p) => { await tims(p); await tapLabel(p, '一括コピー'); for (const d of ['12/09(水)', '12/10(木)', '12/11(金)']) await tapTop(p, d, { wait: 800 }); } },
   { name: 'tims-over', steps: async (p) => { await tims(p); await tapTop(p, '一括申請'); } },
-  { name: 'tims-apply-over', steps: async (p) => { await tims(p); await tapTop(p, '一括申請', { wait: 1500 }); await tapTop(p, '次へ（7件）', { lowest: true, wait: 3000 }); } },
+  { name: 'tims-apply-over', steps: async (p) => { await tims(p); await tapTop(p, '一括申請', { wait: 1500 }); await tapTop(p, '次へ（', { exact: false, lowest: true, wait: 3000 }); } },
   { name: 'tims-kosu', steps: async (p) => { await tims(p); await tapTop(p, '工数', { lowest: true, wait: 3000 }); } },
   { name: 'tims-kosu-day', steps: async (p) => { await tims(p); await tapTop(p, '工数', { lowest: true, wait: 3000 }); await tapTop(p, '日ごと', { wait: 2500 }); } },
   { name: 'tims-day', steps: day('12/09(水)') },
@@ -58,8 +58,8 @@ module.exports = [
   { name: 'tims-day-project-sheet', steps: async (p) => { await day('12/09(水)')(p); await tapTop(p, 'デモ 業務システム開発', { exact: false }); } },
   { name: 'tims-day-content-sheet', steps: async (p) => { await day('12/09(水)')(p); await tapTop(p, '詳細設計'); } },
   { name: 'tims-day-time-sheet', steps: async (p) => { await day('12/09(水)')(p); await tapTop(p, '09:00'); } },
-  { name: 'tims-new-apply-sheet', steps: async (p) => { await day('12/09(水)')(p); await tapTop(p, '新規申請', { exact: false }); } },
-  { name: 'tims-approver-sheet', steps: async (p) => { await tims(p); await p.getByText('勤務表を申請する', { exact: true }).last().scrollIntoViewIfNeeded(); await tapTop(p, '勤務表を申請する', { wait: 2500 }); } },
+  { name: 'tims-new-apply-sheet', steps: async (p) => { await day('12/09(水)')(p); await tapTop(p, '＋ 申請'); } },
+  { name: 'tims-approver-sheet', steps: async (p) => { await tims(p); await p.getByText('勤務表を申請', { exact: true }).last().scrollIntoViewIfNeeded(); await tapTop(p, '勤務表を申請', { wait: 2500 }); } },
   { name: 'tims-apply-new', steps: async (p) => { await day('12/09(水)')(p); await tapTop(p, '残業申請', { wait: 3000 }); } },
   { name: 'tims-apply-new-yukyu', steps: async (p) => { await tims(p); await tapLabel(p, '新規申請'); await tapTop(p, '有給休暇申請', { wait: 3000 }); } },
   {
@@ -69,8 +69,8 @@ module.exports = [
       await day('12/09(水)')(p);
       await tapTop(p, '残業申請', { wait: 3000 });
       await p.getByLabel('理由', { exact: true }).first().fill('リリース前の確認のため');
-      await tapTop(p, '申請へ進む', { lowest: true, wait: 2500 });
-      await tapTop(p, '申請する', { lowest: true, wait: 3000 }); // 承認者の確認のシート →「申請しました」の知らせ
+      await tapTop(p, '次へ', { lowest: true, wait: 2500 });
+      await tapTop(p, '申請', { lowest: true, wait: 3000 }); // 承認者の確認のシート →「申請しました」の知らせ
       await p.goBack(); // 勤怠実績登録 → 勤務表
       await p.waitForTimeout(2000);
       await tapTop(p, '申請', { lowest: true, wait: 3000 });
@@ -99,7 +99,7 @@ module.exports = [
       await tapTop(p, '10');
       await tapTop(p, '健診機関種別');
       await tapTop(p, '東中野保健センター');
-      await tapTop(p, '予約登録', { lowest: true, wait: 2500 }); // 「受診予約を登録しますか？」→「データを保存しました」→ 健康診断へ戻る
+      await tapTop(p, '登録', { lowest: true, wait: 2500 }); // 「受診予約を登録しますか？」→「データを保存しました」→ 健康診断へ戻る
       await tapTop(p, '予約登録');
       await snap('health-reserve-reserved');
       await p.goBack();
@@ -115,7 +115,7 @@ module.exports = [
   // Walk the Talk
   { name: 'walk', steps: walk },
   { name: 'walk-steps', steps: async (p) => { await walk(p); await tapTop(p, '歩数の記録'); } },
-  { name: 'walk-week', steps: async (p) => { await walk(p); await tapTop(p, '今週の歩数を入力'); } },
+  { name: 'walk-week', steps: async (p) => { await walk(p); await tapTop(p, '歩数を入力'); } },
   { name: 'walk-week-closed', steps: async (p) => { await walk(p); await tapTop(p, '歩数の記録'); await p.getByText('この週の歩数を入力', { exact: true }).last().scrollIntoViewIfNeeded(); await tapTop(p, 'この週の歩数を入力', { lowest: true, wait: 2500 }); } },
   { name: 'walk-goal', steps: async (p) => { await walk(p); await tapTop(p, '目標歩数の設定'); } },
   { name: 'walk-ranking', steps: async (p) => { await walk(p); await tapTop(p, 'ランキング'); } },
@@ -128,9 +128,9 @@ module.exports = [
     steps: async (p, snap) => {
       await roomSelect(p);
       await snap('rooms-selection');
-      await tapTop(p, '予約する', { lowest: true });
+      await tapTop(p, '予約', { lowest: true });
       await snap('rooms-quick-book');
-      await tapTop(p, '詳細も入力する', { exact: false, wait: 3500 });
+      await tapTop(p, '詳細も入力', { exact: false, wait: 3500 });
       await snap('rooms-new');
     },
   },
@@ -145,8 +145,8 @@ module.exports = [
       await myBooking(p);
       await tapTop(p, '変更', { wait: 3500 });
       await snap('rooms-room-change');
-      await tapTop(p, '変更する', { lowest: true });
-      await tapTop(p, '詳細も変更する', { exact: false, wait: 3500 });
+      await tapTop(p, '変更', { lowest: true });
+      await tapTop(p, '詳細も変更', { exact: false, wait: 3500 });
       await snap('rooms-edit');
     },
   },
@@ -158,7 +158,7 @@ module.exports = [
     shot: false,
     steps: async (p, snap) => {
       await vouchers(p);
-      await tapTop(p, '金券をわたす', { wait: 3500 });
+      await tapTop(p, 'わたす', { wait: 3500 });
       await tapTop(p, '相手を選択', { wait: 2500 });
       await snap('vouchers-give-people-sheet');
       await tapTop(p, '山田 太郎', { wait: 800 });

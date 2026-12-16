@@ -45,7 +45,7 @@ export function VouchersScreen() {
                 <Balance lots={d.lots} />
                 {canWriteVouchers(session) ? (
                   <Pair>
-                    <Button title="金券をわたす" kind="secondary" onPress={() => router.push('/vouchers/give')} disabled={d.lots.length === 0} />
+                    <Button title="わたす" kind="secondary" onPress={() => router.push('/vouchers/give')} disabled={d.lots.length === 0} />
                     <Button title="精算申請" kind="secondary" onPress={() => router.push('/vouchers/new')} />
                   </Pair>
                 ) : null}

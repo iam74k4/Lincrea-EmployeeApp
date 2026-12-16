@@ -67,6 +67,7 @@ import {
   calendarDaysOf,
   closingNotice,
   compDayGrantOf,
+  copySourcesOf,
   dayChoicesOf,
   draftToSave,
   draftWorkMinutes,
@@ -94,6 +95,7 @@ import {
   shiftMonth,
   validateDay,
   workTypeOf,
+  type CopySourceDay,
   type DayChoices,
   type DayDraft,
 } from './timsRules';
@@ -240,6 +242,27 @@ export async function loadCopy(session: Session, empNo: string, from: string, ta
   if (session.demo) return demo.demoCopy(from, current);
   const [source, ends] = await Promise.all([fetchCopySource(empNo, from, options), fetchProjectEnds(addMonths(target, -1), addMonths(target, 1), options)]);
   return copyOnto(current, source, ends, target);
+}
+
+/**
+ * 「別の日からコピー」で並べる、その月の写す元の日（出勤・退勤と工数。新しい日から。copySourcesOf）。
+ * 日ごとに何を登録したかを見て選べるように、月の日の行と工数を、勤務表の月と同じ読み方で読む
+ */
+export async function loadCopySources(session: Session, empNo: string, month: string, target: string, today: string, options: { signal?: AbortSignal } = {}): Promise<CopySourceDay[]> {
+  const { records, lines } = session.demo
+    ? demo.demoMonthDays(month, today)
+    : await Promise.all([fetchMonthRecords(empNo, month, TIMS_ATTENDANCE, options), fetchMonthLines(empNo, month, TIMS_ATTENDANCE, options)]).then(([records, lines]) => ({ records, lines }));
+  return copySourcesOf(records, lines, target, today);
+}
+
+/** 前回の登録の日（コピー元のシートの上に大きく出す）の、出勤・退勤・休憩と工数。写す物がなければ null */
+export async function loadCopySourceDay(session: Session, empNo: string, date: string, options: { signal?: AbortSignal } = {}): Promise<CopySourceDay | null> {
+  if (session.demo) {
+    const { records, lines } = demo.demoMonthDays(date.slice(0, 7), todayString());
+    return copySourcesOf(records.filter((r) => r.date === date), lines.filter((l) => l.date === date), '', date)[0] ?? null;
+  }
+  const { record, lines } = await fetchCopySource(empNo, date, options);
+  return copySourcesOf(record ? [record] : [], lines.map((l) => ({ ...l, date })), '', date)[0] ?? null;
 }
 
 /** 写す元の日の記録と工数（どの日へ写すときも同じ） */

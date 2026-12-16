@@ -76,7 +76,7 @@ sequenceDiagram
   participant Src as *Source.ts
   participant Srv as server/相手/
   participant X as 外部システム
-  U->>S: 「登録する」を押す
+  U->>S: 「登録」を押す
   S->>UW: guard(flow)（二度押しを止める）
   UW->>U: confirm（はい・いいえ）
   U-->>UW: はい

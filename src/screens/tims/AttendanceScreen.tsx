@@ -329,7 +329,7 @@ function MonthBody({
 
       {isSelf ? (
         <>
-          {data.canApply && !choosing ? <Button title="勤務表を申請する" onPress={() => setSheet(true)} busy={busy} /> : null}
+          {data.canApply && !choosing ? <Button title="勤務表を申請" onPress={() => setSheet(true)} busy={busy} /> : null}
           <ApproverSheet visible={sheet} applicant={data.person} viewer={me} date={`${month}-01`} forMonth busy={busy} onSubmit={submit} onClose={() => setSheet(false)} />
         </>
       ) : null}

@@ -147,7 +147,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
     );
     return () => controller.abort();
   }, [withSession, session, me, d.transferDate, f.transfer]);
-  // 残業申請は、日付を選んだら、その日の勤務実績から時刻を入れておく（残業一括申請と同じ計算。overtimeSpan。数えられない日は空）
+  // 残業申請は、日付を選んだら、その日の勤務実績から時刻（出勤〜退勤）を入れておく（残業一括申請と同じ。overtimeSpan。記録がそろわない日は空）
   useEffect(() => {
     if (form !== 'frmApply_zangyo' || !d.from) return;
     const controller = new AbortController();
@@ -217,7 +217,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
     <Screen
       footer={
         <Button
-          title={multi && days.length > 0 ? `申請へ進む（${days.length}件）` : '申請へ進む'}
+          title={multi && days.length > 0 ? `次へ（${days.length}件）` : '次へ'}
           onPress={() => {
             // 入力だけで分かる問題は、承認者を選ぶ前に知らせる（出す処理と同じ確かめ。draftProblem）
             if (multi && days.length === 0) return notify('入力項目エラー', '休暇取得日を選択してください');
@@ -239,7 +239,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
         </Section>
       ) : null}
       {/* 見出しは画面の名前（formLabel）と同じなので出さない */}
-      <Section footer={autoTimes ? '時刻は勤務実績から算出しています。必要に応じて修正してください。' : undefined}>
+      <Section footer={autoTimes ? '勤務実績の出勤〜退勤です。' : undefined}>
         <Row first label="申請者" value={me.name} />
         {f.kindChoice ? <SelectField label="種類" value={d.kind} options={kinds.map((k) => ({ value: k, label: k }))} onChange={(k) => set({ kind: k, tmFrom: 0, tmTo: 0, to: d.from })} /> : null}
         {f.transfer ? <DateField label="休日出勤日" value={d.transferDate} onChange={(t) => set({ transferDate: t })} /> : null}
@@ -273,10 +273,11 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
               label: tmLabels[0],
               value: timeText(d.tmFrom),
               onChange: (t) => set({ tmFrom: minutesOf(t) }),
-              // 残業の開始と早退の退勤は、いまの時刻から（いま残業を始める・いま帰る）。ほかは、ふつうの始まりの 9:00 から（前の版のダイヤルと同じ）
-              startAt: form === 'frmApply_zangyo' || (form === 'frmApply_chikokuSotai' && d.kind === '早退') ? nowMinutes() : 9 * 60,
+              // 早退の退勤は、いまの時刻から（いま帰る）。ほか（残業の開始は勤務の始まり）は、ふつうの始まりの 9:00 から（前の版のダイヤルと同じ）
+              startAt: form === 'frmApply_chikokuSotai' && d.kind === '早退' ? nowMinutes() : 9 * 60,
             }}
-            to={f.tmTo ? { label: tmLabels[1], value: timeText(d.tmTo), onChange: (t) => set({ tmTo: minutesOf(t) }), startAt: d.tmFrom ? d.tmFrom + 60 : nowMinutes() } : undefined}
+            // 残業の終了は退勤なので、いまの時刻から（いま帰る）。ほかは開始の 1 時間後から
+            to={f.tmTo ? { label: tmLabels[1], value: timeText(d.tmTo), onChange: (t) => set({ tmTo: minutesOf(t) }), startAt: form !== 'frmApply_zangyo' && d.tmFrom ? d.tmFrom + 60 : nowMinutes() } : undefined}
           />
         ) : null}
       </Section>

@@ -65,9 +65,9 @@ export function HealthScreen() {
                 </Section>
               ) : null}
               <Section title={year ? `${year}年度` : '受診年度'} footer={year ? undefined : '現在有効な年度データがみつかりません。'}>
-                <Row first label="予約登録" detail="健診予約の登録・更新・取消" onPress={() => open('/health/reserve')} />
-                <Row label="受診登録" detail="受診した日と健診機関の登録・取消" onPress={() => open('/health/result')} />
-                <Row label="配偶者受診登録" detail="配偶者の受診の登録" onPress={openSpouse} disabled={checking} />
+                <Row first label="予約登録" detail="登録・更新・取消" onPress={() => open('/health/reserve')} />
+                <Row label="受診登録" detail="受診日と健診機関" onPress={() => open('/health/result')} />
+                <Row label="配偶者受診登録" onPress={openSpouse} disabled={checking} />
               </Section>
               <Note text="※健診機関にてご自身で受診料の支払いをされた方は、Spendiaで精算を行ってください。" />
               <Note text="※B健診、C健診を直営健診センター（東中野、西新橋）以外で受診された方、及びA健診を品川オフィス集団健診以外で受診された方は、健診結果票を人事総務本部へ提出してください。" />

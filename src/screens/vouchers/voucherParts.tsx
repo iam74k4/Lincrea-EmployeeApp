@@ -71,12 +71,12 @@ export function atLabel(at: string): string {
 export function VouchersNote() {
   const { session } = useSession();
   if (!session || !usesSampleVouchers(session)) return null;
-  return <Note text="サンプルデータを表示しています。L-Connec+ とは連携していません（金券の受け渡し・申請・判定はこの端末内のみに反映されます）。" />;
+  return <Note text="サンプルデータです。わたす・申請・判定は、この端末の中だけで変わります。" />;
 }
 
 /** 読み込み中・読めなかったときの表示（Loaded）。サインインのシートを閉じて読めなかったときは、サインインが要ることを出す */
 export function VouchersLoaded<T>(props: LoadedProps<T>) {
-  return <Loaded {...props} signIn="金券を利用するには、L-Connec+ へのサインインが必要です。" />;
+  return <Loaded {...props} signIn="L-Connec+ にサインインしてください。" />;
 }
 
 export function StatusBadge({ status }: { status: ApplyStatus }) {

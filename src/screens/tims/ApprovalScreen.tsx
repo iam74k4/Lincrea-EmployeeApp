@@ -61,7 +61,7 @@ export function ApprovalScreen() {
       refreshing={state.refreshing}
       onRefresh={state.refresh}
       footer={
-        !withApproved && visibleSelected > 0 && state.data ? <Button title={`選んだ ${visibleSelected} 件を承認する`} onPress={guard(() => approveSelected(state.data!.items))} busy={busy} /> : null
+        !withApproved && visibleSelected > 0 && state.data ? <Button title={`承認（${visibleSelected}件）`} onPress={guard(() => approveSelected(state.data!.items))} busy={busy} /> : null
       }
       header={
         <>
@@ -76,7 +76,7 @@ export function ApprovalScreen() {
               }}
             />
           </Section>
-          <Note text="左の丸で選択すると、まとめて承認できます。" />
+          <Note text="丸で選ぶと、まとめて承認できます。" />
           <Loaded data={state.data} failure={state.failure} loading={state.loading} onRetry={state.reload}>
             {({ items }) => (items.length === 0 ? <Empty text="承認待ちの申請はありません" /> : null)}
           </Loaded>

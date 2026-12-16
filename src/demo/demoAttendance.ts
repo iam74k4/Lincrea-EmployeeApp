@@ -23,7 +23,7 @@ import {
   workTypeOf,
   type DayDraft,
 } from '../attendance/timsRules';
-import type { AttendanceMonth, DayRecord, LeaveBalance, MonthSummary, MonthWork, ProjectLine, TimsPerson, UsedProject, WorkApply } from '../models/attendance';
+import type { AttendanceMonth, DatedProjectLine, DayRecord, LeaveBalance, MonthSummary, MonthWork, ProjectLine, TimsPerson, UsedProject, WorkApply } from '../models/attendance';
 import { DEMO_EMPLOYEE } from './demoEmployee';
 
 export const DEMO_TIMS_PERSON: TimsPerson = {
@@ -129,6 +129,13 @@ export function demoMonthWork(month: string, today: string): MonthWork {
     lines: dates.flatMap((date) => (lines.get(date) ?? []).map((l) => ({ ...l, date }))),
     workByDate: Object.fromEntries(dates.map((d) => [d, records.get(d)!.workMinutes])),
   };
+}
+
+/** 月の日の行と工数（別の日からコピーするときの、写す元の日の一覧） */
+export function demoMonthDays(month: string, today: string): { records: DayRecord[]; lines: DatedProjectLine[] } {
+  seed(today);
+  const dates = [...records.keys()].filter((d) => d.startsWith(month)).sort();
+  return { records: dates.map((d) => records.get(d)!), lines: dates.flatMap((date) => (lines.get(date) ?? []).map((l) => ({ ...l, date }))) };
 }
 
 function recordOf(date: string, start: number, end: number): DayRecord {

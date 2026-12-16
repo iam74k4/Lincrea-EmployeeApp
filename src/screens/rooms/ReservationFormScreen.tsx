@@ -188,7 +188,7 @@ function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial:
   };
 
   return (
-    <Screen footer={<Button title={editing ? '変更する' : '予約する'} onPress={guard(save)} busy={busy} />}>
+    <Screen footer={<Button title={editing ? '変更' : '予約'} onPress={guard(save)} busy={busy} />}>
       <RoomsNote />
       <Section title="場所">
         <SelectField

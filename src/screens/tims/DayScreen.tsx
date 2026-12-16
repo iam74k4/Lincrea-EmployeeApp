@@ -1,11 +1,11 @@
 // 日の登録（ページの frmAttendanceDtl「勤怠実績登録」）: 出勤・退勤・休憩・休暇・工数（プロジェクトと作業内訳）・備考。
 // 確かめの文と書く値は今のページと同じ（src/attendance/timsRules.ts の validateDay、timsSource.ts の saveDay）。
-// 始まりと終わりの時刻は 1 行に並べ（勤務 09:00 〜 18:00）、上の ‹ › で前の日・次の日へ移れる。「別の日からコピー」はコピー元の日を選べる。
+// 始まりと終わりの時刻は 1 行に並べ（勤務 09:00 〜 18:00）、上の ‹ › で前の日・次の日へ移れる。「別の日からコピー」はコピー元の日を、日ごとの勤務と工数を見ながら一覧から選べる（src/screens/tims/CopySourceSheet.tsx）。
 // 自分の日は、上に「申請」の欄を出す: その日にかかる申請（押すと詳細）と、その日を入れた新規申請（src/screens/tims/NewApplySheet.tsx）。
 // 休暇の欄のシートには、その日の休暇の申請へ進む行も出す（休暇は申請した日にしか選べないので、行き止まりにしない）。
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { projectChoices, projectTerms } from '../../attendance/projectPicker';
 import { workContentChoices } from '../../attendance/workContentPicker';
@@ -14,7 +14,7 @@ import { loadTimsMe } from '../../employee/employeeSource';
 import { draftWorkMinutes, EMPTY_LINE, fixedContentOf, hhmm, hm, minutesOf, packBreaks, validateDay, type DayDraft } from '../../attendance/timsRules';
 import { formLabel, isApplyForm, LEAVE_APPLY_FORMS } from '../../apply/applyRules';
 import { Badge, Button, Loaded, Note, Row, Screen, Section, TextArea } from '../../components/ui/kit';
-import { Calendar, nowMinutes, SearchField, SelectField, Sheet, TimeField, TimeRange, type Found } from '../../components/ui/pickers';
+import { nowMinutes, SearchField, SelectField, TimeField, TimeRange, type Found } from '../../components/ui/pickers';
 import { type LoadFailure, useOpenedDay, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
 import { SwipeGroup, SwipeToDelete, useSwipeGroup } from '../../components/ui/swipe';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -27,6 +27,7 @@ import { Icon } from '../../platform/icons';
 import { useSignedInSession } from '../../session/SessionContext';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { statusTone } from './ApplyList';
+import { CopySourceSheet } from './CopySourceSheet';
 import { NewApplySheet, openNewApply } from './NewApplySheet';
 
 const MAX_LINES = 6;
@@ -274,7 +275,7 @@ function DayEditor({
     <View style={styles.footer}>
       {form.exists ? <Button title="削除" kind="destructive" onPress={guard(remove)} disabled={busy} /> : null}
       <View style={styles.grow}>
-        <Button title="登録する" onPress={guard(save)} busy={busy} />
+        <Button title="登録" onPress={guard(save)} busy={busy} />
       </View>
     </View>
   );
@@ -327,7 +328,7 @@ function DayEditor({
               onPress={guard(() => router.push({ pathname: '/tims/apply/[no]', params: { no: String(a.applyNo) } }))}
             />
           ))}
-          <AddRow first={form.overToApply === 0 && form.dayApplies.length === 0} title="新規申請" onPress={guard(() => setApplyOpen(true))} />
+          <AddRow first={form.overToApply === 0 && form.dayApplies.length === 0} title="申請" spoken="新規申請" onPress={guard(() => setApplyOpen(true))} />
         </Section>
       ) : null}
       <Section
@@ -363,7 +364,7 @@ function DayEditor({
                 </SwipeToDelete>
               );
             })}
-            {!ro && shownBreaks < 4 ? <AddRow title="休憩を追加" onPress={() => setMinBreaks(shownBreaks + 1)} /> : null}
+            {!ro && shownBreaks < 4 ? <AddRow title="休憩" spoken="休憩を追加" onPress={() => setMinBreaks(shownBreaks + 1)} /> : null}
           </>
         )}
         <SelectField
@@ -477,7 +478,7 @@ function DayEditor({
               </View>
             </SwipeToDelete>
           ))}
-          {!ro && d.lines.length < MAX_LINES ? <AddRow title="工数を追加" onPress={addLine} /> : null}
+          {!ro && d.lines.length < MAX_LINES ? <AddRow title="工数" spoken="工数を追加" onPress={addLine} /> : null}
         </Section>
       )}
 
@@ -486,28 +487,29 @@ function DayEditor({
       </Section>
 
       {form.dayApplies ? <NewApplySheet visible={applyOpen} date={form.date} overToApply={form.overToApply} onClose={() => setApplyOpen(false)} /> : null}
-      <Sheet visible={copyOpen} title="コピー元の日" onClose={() => setCopyOpen(false)} onClosed={copyAfterClose}>
-        <ScrollView contentContainerStyle={styles.copySheet}>
-          {form.copyFrom ? <Button title={`前回の登録 ${dateLabel(form.copyFrom).slice(5)}`} kind="secondary" onPress={() => pickCopy(form.copyFrom!)} /> : null}
-          <View style={[styles.copyCalendar, { backgroundColor: c.card }]}>
-            <Calendar value={form.copyFrom ?? ''} onPick={pickCopy} max={today} />
-          </View>
-          <Note text="勤務・休憩・工数をコピーします。" />
-        </ScrollView>
-      </Sheet>
+      <CopySourceSheet
+        visible={copyOpen}
+        empNo={form.person.empNo}
+        target={form.date}
+        latest={form.copyFrom}
+        today={today}
+        onPick={pickCopy}
+        onClose={() => setCopyOpen(false)}
+        onClosed={copyAfterClose}
+      />
       </SwipeGroup>
     </Screen>
   );
 }
 
-/** カードの中の「＋ 〜を足す」の行（first はカードの最初の行。上に線を引かない） */
-function AddRow({ title, onPress, first }: { title: string; onPress: () => void; first?: boolean }) {
+/** カードの中の「＋ 休憩」など、足す行（＋ が「追加」なので、字は足す物だけ。spoken は読み上げの文。first はカードの最初の行。上に線を引かない） */
+function AddRow({ title, spoken, onPress, first }: { title: string; spoken: string; onPress: () => void; first?: boolean }) {
   const c = useColors();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={spoken}
       style={({ pressed }) => [styles.addRow, { borderTopColor: c.separator }, first && styles.addRowFirst, pressed && { backgroundColor: c.pressed }]}
     >
       <Text style={[styles.addText, { color: c.accent }]}>{`＋ ${title}`}</Text>
@@ -535,6 +537,4 @@ const styles = StyleSheet.create({
   addRow: { minHeight: 46, paddingHorizontal: 16, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth },
   addRowFirst: { borderTopWidth: 0 },
   addText: { fontSize: 16, fontWeight: '500' },
-  copySheet: { padding: 16, gap: 16, paddingBottom: 40 },
-  copyCalendar: { borderRadius: 22, paddingVertical: 8 },
 });

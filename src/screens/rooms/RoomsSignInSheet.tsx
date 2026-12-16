@@ -138,7 +138,7 @@ function RoomsSignInSheet() {
       ) : (
         <OnGlass>
           <ScrollView contentContainerStyle={signInStyles.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
-            <Text style={[signInStyles.lead, { color: c.text }]}>会議室予約を利用するには、CoCoToru へのサインインが必要です。会社のメールアドレスを入力し、Microsoft アカウントでサインインしてください。</Text>
+            <Text style={[signInStyles.lead, { color: c.text }]}>会社のメールアドレスを入力してください。Microsoft アカウントでサインインします。</Text>
             {error ? (
               <Text style={[signInStyles.lead, { color: c.danger }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
                 {error}
@@ -162,7 +162,7 @@ function RoomsSignInSheet() {
               />
             </Section>
             <Button title="次へ" onPress={next} disabled={!userId.trim()} />
-            <Note text="サインイン後は、最後の利用から 30 日間はサインインを省略できます。" />
+            <Note text="最後に使ってから 30 日間は、サインインを省略できます。" />
           </ScrollView>
         </OnGlass>
       )}
