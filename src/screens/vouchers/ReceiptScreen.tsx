@@ -76,7 +76,7 @@ function OneReceipt({ r }: { r: Receipt }) {
       >
         <ReceiptImage r={r} style={{ width: side, height: side * 1.4, borderRadius: 8 }} fit="contain" />
       </Pressable>
-      <Text style={[styles.caption, { color: c.textSecondary }]}>画像を押すと、拡大して見られます。</Text>
+      <Text style={[styles.caption, { color: c.textSecondary }]}>押すと拡大します。</Text>
     </View>
   );
 }

@@ -66,7 +66,7 @@ export function fieldsOf(form: ApplyForm, kind: string) {
 }
 
 /**
- * 入力だけで分かる問題（サーバーに聞かない）。なければ null。画面は「申請へ進む」で、承認者を選ぶ前に確かめる。
+ * 入力だけで分かる問題（サーバーに聞かない）。なければ null。画面は「次へ」で、承認者を選ぶ前に確かめる。
  * 出す処理（applySource の checkDraft）も同じ物で止める。並びは画面の上からの順（休日出勤日・日付・終了日・時刻・理由）
  */
 export function draftProblem(draft: ApplyDraft): string | null {

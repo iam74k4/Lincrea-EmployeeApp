@@ -106,12 +106,12 @@ export function openRoomDay(roomId: string, date: string, changeId?: string) {
 export function RoomsNote() {
   const session = useSignedInSession();
   if (!usesSampleRooms(session)) return null;
-  return <Note text="サンプルデータを表示しています。CoCoToru とは連携していません（予約・変更・取消はこの端末内のみに反映されます）。" />;
+  return <Note text="サンプルデータです。予約・変更・取消は、この端末の中だけで変わります。" />;
 }
 
 /** 読み込み中・読めなかったときの表示（Loaded）。サインインのシートを閉じて読めなかったときは、サインインが要ることを出す */
 export function RoomsLoaded<T>(props: LoadedProps<T>) {
-  return <Loaded {...props} signIn="会議室予約を利用するには、CoCoToru へのサインインが必要です。" />;
+  return <Loaded {...props} signIn="CoCoToru にサインインしてください。" />;
 }
 
 /**

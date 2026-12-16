@@ -275,7 +275,7 @@ function DayEditor({
     <View style={styles.footer}>
       {form.exists ? <Button title="削除" kind="destructive" onPress={guard(remove)} disabled={busy} /> : null}
       <View style={styles.grow}>
-        <Button title="登録する" onPress={guard(save)} busy={busy} />
+        <Button title="登録" onPress={guard(save)} busy={busy} />
       </View>
     </View>
   );
@@ -328,7 +328,7 @@ function DayEditor({
               onPress={guard(() => router.push({ pathname: '/tims/apply/[no]', params: { no: String(a.applyNo) } }))}
             />
           ))}
-          <AddRow first={form.overToApply === 0 && form.dayApplies.length === 0} title="新規申請" onPress={guard(() => setApplyOpen(true))} />
+          <AddRow first={form.overToApply === 0 && form.dayApplies.length === 0} title="申請" spoken="新規申請" onPress={guard(() => setApplyOpen(true))} />
         </Section>
       ) : null}
       <Section
@@ -364,7 +364,7 @@ function DayEditor({
                 </SwipeToDelete>
               );
             })}
-            {!ro && shownBreaks < 4 ? <AddRow title="休憩を追加" onPress={() => setMinBreaks(shownBreaks + 1)} /> : null}
+            {!ro && shownBreaks < 4 ? <AddRow title="休憩" spoken="休憩を追加" onPress={() => setMinBreaks(shownBreaks + 1)} /> : null}
           </>
         )}
         <SelectField
@@ -478,7 +478,7 @@ function DayEditor({
               </View>
             </SwipeToDelete>
           ))}
-          {!ro && d.lines.length < MAX_LINES ? <AddRow title="工数を追加" onPress={addLine} /> : null}
+          {!ro && d.lines.length < MAX_LINES ? <AddRow title="工数" spoken="工数を追加" onPress={addLine} /> : null}
         </Section>
       )}
 
@@ -502,14 +502,14 @@ function DayEditor({
   );
 }
 
-/** カードの中の「＋ 〜を足す」の行（first はカードの最初の行。上に線を引かない） */
-function AddRow({ title, onPress, first }: { title: string; onPress: () => void; first?: boolean }) {
+/** カードの中の「＋ 休憩」など、足す行（＋ が「追加」なので、字は足す物だけ。spoken は読み上げの文。first はカードの最初の行。上に線を引かない） */
+function AddRow({ title, spoken, onPress, first }: { title: string; spoken: string; onPress: () => void; first?: boolean }) {
   const c = useColors();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={spoken}
       style={({ pressed }) => [styles.addRow, { borderTopColor: c.separator }, first && styles.addRowFirst, pressed && { backgroundColor: c.pressed }]}
     >
       <Text style={[styles.addText, { color: c.accent }]}>{`＋ ${title}`}</Text>

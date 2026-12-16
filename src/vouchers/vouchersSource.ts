@@ -79,7 +79,7 @@ import type { LinkedAccount } from '../session/linkedAccounts';
 
 type Options = { signal?: AbortSignal };
 
-/** 見本を返していること（画面に「サンプルデータを表示しています」と出す）。審査用のデモだけ */
+/** 見本を返していること（画面に「サンプルデータです」と出す）。審査用のデモだけ */
 export function usesSampleVouchers(session: Session): boolean {
   return !!session.demo;
 }

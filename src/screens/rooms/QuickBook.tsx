@@ -1,10 +1,10 @@
 // 時間割で選んだ時間を、画面を移らずに予約する・変える: 件名・種別を入れる下からのシート（QuickBookSheet）と、そのあとの知らせ（DoneToast）。
 // シートには会議室・日・時間が出ているので、確かめのダイアログは出さない。予約したら、時間割に自分の予約として出し、しばらく「取り消す」を出す
 // （CoCoToru は予約の番号を返さないので、取り消すときにその会議室のその日の予約を読み、同じ時間の自分の予約を消す）。
-// 予約を時間割の上で変えているとき（editing）は、件名・種別をその予約から入れ、「変更する」で変え、しばらく「元に戻す」を出す
+// 予約を時間割の上で変えているとき（editing）は、件名・種別をその予約から入れ、「変更」で変え、しばらく「元に戻す」を出す
 // （変える前の会議室・時刻・件名・種別・詳細に戻す。主催者・参加者は、変えても戻してもそのまま）。
 // 件名は、最近使ったもの（src/rooms/recentTitles.ts）を押して入れられる。種別は、会議室で選べるものから選び直せる。
-// 詳細も入れたいときは「詳細も入力する（変更する）」で、入れた値のまま、新規予約（予約の変更）の画面を開く（シートを閉じ終えてから）。
+// 詳細も入れたいときは「詳細も入力（変更）」で、入れた値のまま、新規予約（予約の変更）の画面を開く（シートを閉じ終えてから）。
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
@@ -80,7 +80,7 @@ export function QuickBookSheet({
   onDone: (done: Done) => void;
   /** 予約・変更できなかった（ほかの人が先に予約した など。その日の予約を読み直す） */
   onFailed: () => void;
-  /** 「詳細も入力する（変更する）」: シートを閉じ終えたあとに、入れた値で新規予約（予約の変更）の画面を開く */
+  /** 「詳細も入力（変更）」: シートを閉じ終えたあとに、入れた値で新規予約（予約の変更）の画面を開く */
   onMore: (draft: ReservationDraft) => void;
 }) {
   const room = item ? rooms.find((r) => r.id === item.at.roomId) : undefined;
@@ -261,10 +261,10 @@ function QuickBookForm({
         accessibilityHint={changing ? '予約の変更の画面を開きます' : '新規予約の画面を開きます'}
         style={({ pressed }) => [styles.more, pressed && styles.pressed]}
       >
-        <Text style={[styles.moreText, { color: c.accent }]}>{changing ? '詳細も変更する' : '詳細も入力する'}</Text>
+        <Text style={[styles.moreText, { color: c.accent }]}>{changing ? '詳細も変更' : '詳細も入力'}</Text>
         <Icon name="chevron-forward" size={13} weight="semibold" tintColor={c.accent} />
       </Pressable>
-      <Button title={changing ? '変更する' : '予約する'} onPress={guard(save)} busy={busy} disabled={!draft.title} />
+      <Button title={changing ? '変更' : '予約'} onPress={guard(save)} busy={busy} disabled={!draft.title} />
     </View>
   );
 }

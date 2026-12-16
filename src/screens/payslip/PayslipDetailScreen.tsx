@@ -31,7 +31,7 @@ export function PayslipDetailScreen({ entry, listYear }: { entry: PayslipEntry; 
     return (
       <Screen>
         <Empty text="明細の一覧から開いてください。" />
-        <Button title="一覧へ戻る" kind="secondary" onPress={() => router.back()} />
+        <Button title="戻る" kind="secondary" onPress={() => router.back()} />
       </Screen>
     );
   }

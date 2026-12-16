@@ -532,11 +532,11 @@ export function dayRowText(day: CalendarDay): { time: string; value: string } {
   return { time, value };
 }
 
-/** 日の登録の「別の日からコピー」で並べる、写す元の日。start・end は出勤・退勤（なければ 0）、lines はその日の工数（休暇は写さないので持たない） */
-export type CopySourceDay = { date: string; start: number; end: number; lines: Pick<ProjectLine, 'projectName' | 'contentName' | 'minutes'>[] };
+/** 日の登録の「別の日からコピー」で並べる、写す元の日。start・end は出勤・退勤（なければ 0）、breaks は休憩、lines はその日の工数（休暇は写さないので持たない） */
+export type CopySourceDay = { date: string; start: number; end: number; breaks: Span[]; lines: Pick<ProjectLine, 'projectName' | 'contentName' | 'minutes'>[] };
 
 /**
- * 「別の日からコピー」で並べる、その月の写す元の日（新しい日から）。写す物（出勤・退勤か工数）がない日、写す先の日（target）、
+ * 「別の日からコピー」で並べる、写す元の日（新しい日から）。写す物（出勤・退勤か工数）がない日、写す先の日（target）、
  * 今日より先の日は出さない。出勤・退勤は、退勤まで入れた日だけ（写すとき〔loadCopy〕と同じ）
  */
 export function copySourcesOf(records: readonly DayRecord[], lines: readonly DatedProjectLine[], target: string, today: string): CopySourceDay[] {
@@ -550,8 +550,15 @@ export function copySourcesOf(records: readonly DayRecord[], lines: readonly Dat
       const worked = r !== undefined && r.end !== 0;
       const dayLines = lines.filter((l) => l.date === date).map((l) => ({ projectName: l.projectName, contentName: l.contentName, minutes: l.minutes }));
       if (!worked && dayLines.length === 0) return [];
-      return [{ date, start: worked ? r.start : 0, end: worked ? r.end : 0, lines: dayLines }];
+      return [{ date, start: worked ? r.start : 0, end: worked ? r.end : 0, breaks: (r?.breaks ?? []).filter((b) => b.to > b.from), lines: dayLines }];
     });
+}
+
+/** 工数をプロジェクトごとにまとめた時間（出てきた順）。コピー元の日の 1 行の要約 */
+export function projectTotalsOf(lines: readonly Pick<ProjectLine, 'projectName' | 'minutes'>[]): { name: string; minutes: number }[] {
+  const totals = new Map<string, number>();
+  for (const l of lines) totals.set(l.projectName, (totals.get(l.projectName) ?? 0) + l.minutes);
+  return [...totals].map(([name, minutes]) => ({ name, minutes }));
 }
 
 /** コピー元にできる日か（出勤・退勤を登録した日。全日の休暇の日は写す物がない） */

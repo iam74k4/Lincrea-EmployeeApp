@@ -181,11 +181,11 @@ function Reservation({ form, state }: { form: CheckupForm; state: FormState }) {
   };
 
   const footer = locked ? null : !c.reserved ? (
-    <Button title="予約登録" onPress={guard(() => save('new'))} busy={busy} />
+    <Button title="登録" onPress={guard(() => save('new'))} busy={busy} />
   ) : (
     <Buttons>
-      <Button title="予約取消" kind="destructive" onPress={guard(cancel)} disabled={busy} />
-      <Button title="予約更新" onPress={guard(() => save('update'))} busy={busy} />
+      <Button title="取消" kind="destructive" onPress={guard(cancel)} disabled={busy} />
+      <Button title="更新" onPress={guard(() => save('update'))} busy={busy} />
     </Buttons>
   );
 
@@ -292,8 +292,8 @@ function Result({ year, form, state }: { year: string; form: CheckupForm; state:
   const footer =
     actions.save || actions.cancel ? (
       <Buttons>
-        {actions.cancel ? <Button title="受診取消" kind="destructive" onPress={guard(cancel)} disabled={busy} /> : null}
-        {actions.save ? <Button title={c.checkedUp ? '受診登録を更新' : '受診登録'} onPress={guard(save)} busy={busy} /> : null}
+        {actions.cancel ? <Button title="取消" kind="destructive" onPress={guard(cancel)} disabled={busy} /> : null}
+        {actions.save ? <Button title={c.checkedUp ? '更新' : '登録'} onPress={guard(save)} busy={busy} /> : null}
       </Buttons>
     ) : null;
   const courseText = COURSES.find((x) => x.value === c.course)?.label ?? '';

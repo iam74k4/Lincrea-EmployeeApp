@@ -218,7 +218,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   const autoOn = auto && !rankFailed;
   const balance = totalOf(base.lots);
   const autoTexts = autoOn ? autoTextsOf(form, base.me, ranks, balance) : null;
-  // 等級を読み終えるまでは振り分けられない（配分金額が空のまま申請しないよう、「申請する」を押せなくする）
+  // 等級を読み終えるまでは振り分けられない（配分金額が空のまま申請しないよう、「申請」を押せなくする）
   const ranksLoading = autoOn && form.distributions.length > 0 && autoTexts === null;
   const zero = autoTexts !== null && [...autoTexts.values()].some((t) => t === '0');
   /** 出す配分金額の字: 自動なら振り分けた金額（等級を読んでいるあいだは空）、手なら打った字 */
@@ -349,7 +349,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
   const removeApprover = (at: number) => set({ approvers: form.approvers.filter((_, i) => i !== at) });
 
   return (
-    <Screen footer={<Button title="申請する" onPress={guard(submit)} busy={busy} disabled={ranksLoading} />} onTouchStart={swipe.onTouchStart}>
+    <Screen footer={<Button title="申請" onPress={guard(submit)} busy={busy} disabled={ranksLoading} />} onTouchStart={swipe.onTouchStart}>
       <VouchersNote />
       <Section title="申請種別">
         <Segmented items={CATEGORIES} value={form.category} onChange={(category: ApplyCategory) => set({ category, usage: USAGES_OF[category].includes(form.usage) ? form.usage : '' })} />
@@ -453,7 +453,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
           <SearchField first label="承認者" value={a.person.name} search={searchApprover} onPick={(person) => pickApprover(i, person)} hint={PEOPLE_HINT} />
         </Section>
       ))}
-      <Section footer={`承認者を押すと、変更できます。第１承認者は ${MAX_FIRST_APPROVERS} 人まで設定できます。最終承認者は外せません。`}>
+      <Section footer={`押すと変更できます。第１承認者は ${MAX_FIRST_APPROVERS} 人まで。最終承認者は外せません。`}>
         {firsts < MAX_FIRST_APPROVERS ? (
           <SearchField first label="第１承認者" value="" placeholder="追加" search={searchApprover} onPick={(person) => pickApprover(null, person)} hint={PEOPLE_HINT} />
         ) : (

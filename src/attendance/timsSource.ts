@@ -255,6 +255,16 @@ export async function loadCopySources(session: Session, empNo: string, month: st
   return copySourcesOf(records, lines, target, today);
 }
 
+/** 前回の登録の日（コピー元のシートの上に大きく出す）の、出勤・退勤・休憩と工数。写す物がなければ null */
+export async function loadCopySourceDay(session: Session, empNo: string, date: string, options: { signal?: AbortSignal } = {}): Promise<CopySourceDay | null> {
+  if (session.demo) {
+    const { records, lines } = demo.demoMonthDays(date.slice(0, 7), todayString());
+    return copySourcesOf(records.filter((r) => r.date === date), lines.filter((l) => l.date === date), '', date)[0] ?? null;
+  }
+  const { record, lines } = await fetchCopySource(empNo, date, options);
+  return copySourcesOf(record ? [record] : [], lines.map((l) => ({ ...l, date })), '', date)[0] ?? null;
+}
+
 /** 写す元の日の記録と工数（どの日へ写すときも同じ） */
 type CopySource = { record: Awaited<ReturnType<typeof fetchDayRecord>>; lines: Awaited<ReturnType<typeof fetchProjectLines>> };
 

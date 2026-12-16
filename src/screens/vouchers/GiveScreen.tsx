@@ -85,7 +85,7 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
   return (
     <Screen footer={<Button title={total > 0 ? `${yen(total)}円をわたす` : 'わたす'} onPress={guard(give)} busy={busy} disabled={total === 0} />}>
       <VouchersNote />
-      <Section title="所有金券" footer="わたしたあとの残りを表示しています。">
+      <Section title="所有金券" footer="わたしたあとの残りです。">
         {lots.map((lot, i) => (
           <Row
             key={lot.expire}
@@ -119,7 +119,7 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
           ))}
         </Section>
       ))}
-      <Section title={entries.length === 0 ? 'わたす相手' : undefined} footer="複数の相手に一度にわたせます。相手ごとに、有効期限ごとの金額を入力してください。">
+      <Section title={entries.length === 0 ? 'わたす相手' : undefined} footer="相手ごとに、有効期限ごとの金額を入力してください。">
         <SearchField first label={entries.length === 0 ? '相手を選択' : '相手を追加'} value="" search={search} onPickMany={add} hint={PEOPLE_HINT} />
       </Section>
       <Section title="メッセージ">

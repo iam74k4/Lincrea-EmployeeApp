@@ -78,7 +78,7 @@ export function WalkHomeScreen() {
               ) : null}
               {/* 押すと今週の入力が開く（期間の外は、歩数の記録を開く） */}
               <Button
-                title={week ? '今週の歩数を入力' : '歩数の記録を見る'}
+                title={week ? '歩数を入力' : '記録を見る'}
                 onPress={() => (week ? router.push({ pathname: '/walk/week', params: { week: String(week) } }) : router.push('/walk/steps'))}
               />
               <Section footer={closed ? '最終発表は納会までのお楽しみ！！' : 'ボーナスポイント（運・LINGAGE）は、ランキングで足して出します。'}>

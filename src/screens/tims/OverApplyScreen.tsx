@@ -92,11 +92,11 @@ function OverApplyForm({ me, kind, initial }: { me: TimsPerson; kind: string; in
   );
 
   return (
-    <Screen footer={<Button title={`申請へ進む（${n}件）`} onPress={() => void next()} busy={busy} />}>
+    <Screen footer={<Button title={`次へ（${n}件）`} onPress={() => void next()} busy={busy} />}>
       <Section>
         <Row first label="申請者" value={me.name} />
       </Section>
-      <Section title="残業時間" footer="勤務実績から算出した時刻です。必要に応じて修正してください（算出できない日付は空欄）。">
+      <Section title="残業時間" footer="勤務実績の出勤〜退勤です（ない日は空欄）。">
         {/* 空の欄は、開始（勤務の始まり）を 9:00 から、終了を 18:30 から回し始める */}
         {days.map((d, i) => (
           <TimeRange
@@ -111,7 +111,7 @@ function OverApplyForm({ me, kind, initial }: { me: TimsPerson; kind: string; in
       <Section title="理由（必須）">
         <TextArea label="理由" value={reason} onChangeText={setReason} placeholder="入力" />
       </Section>
-      <Section title="備考" footer={`理由・備考・承認者はすべての申請で共通です。承認依頼のメールは申請ごとに送信されます（${n}通）。`}>
+      <Section title="備考" footer={`理由・備考・承認者は全件共通です。承認依頼のメールは 1 件ずつ送ります（${n}通）。`}>
         <TextArea label="備考" value={remarks} onChangeText={setRemarks} placeholder="任意" />
       </Section>
       <ApproverSheet visible={sheet} applicant={me} viewer={me} date={days[0].date} forMonth={false} busy={busy} onSubmit={submit} onClose={() => setSheet(false)} />

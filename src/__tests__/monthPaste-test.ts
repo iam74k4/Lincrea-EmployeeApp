@@ -1,7 +1,7 @@
 // 勤務表の日の行の文（時刻・状態）と、まとめてコピー（コピー元・コピー先の決まり、pasteDays）、日の登録の「別の日からコピー」で並べる日
 import { getData } from '../server/ezcraft/session/client';
-import { loadCopySources, pasteDays } from '../attendance/timsSource';
-import { calendarDaysOf, canCopyFrom, canPasteTo, copySourcesOf, dayRowText, packBreaks } from '../attendance/timsRules';
+import { loadCopySourceDay, loadCopySources, pasteDays } from '../attendance/timsSource';
+import { calendarDaysOf, canCopyFrom, canPasteTo, copySourcesOf, dayRowText, packBreaks, projectTotalsOf } from '../attendance/timsRules';
 import { DEMO_TIMS_PERSON, demoDayForm, demoMonth } from '../demo/demoAttendance';
 import type { DatedProjectLine, DayRecord, WorkApply } from '../models/attendance';
 
@@ -132,12 +132,13 @@ describe('別の日からコピーで並べる日', () => {
     const lines = [line('2026-12-01', '業務システム開発', '設計', 360), line('2026-12-01', '社内業務', '会議', 120), line('2026-12-08', '保守', '', 60), line('2026-12-04', '保守', '', 480)];
     expect(copySourcesOf(records, lines, '2026-12-04', '2026-12-10')).toEqual([
       // 工数だけの日（出勤・退勤の行がない）も、工数は写せるので出す
-      { date: '2026-12-08', start: 0, end: 0, lines: [{ projectName: '保守', contentName: '', minutes: 60 }] },
-      { date: '2026-12-03', start: 540, end: 1140, lines: [] },
+      { date: '2026-12-08', start: 0, end: 0, breaks: [], lines: [{ projectName: '保守', contentName: '', minutes: 60 }] },
+      { date: '2026-12-03', start: 540, end: 1140, breaks: [{ from: 720, to: 780 }], lines: [] },
       {
         date: '2026-12-01',
         start: 540,
         end: 1080,
+        breaks: [{ from: 720, to: 780 }],
         lines: [
           { projectName: '業務システム開発', contentName: '設計', minutes: 360 },
           { projectName: '社内業務', contentName: '会議', minutes: 120 },
@@ -154,7 +155,21 @@ describe('別の日からコピーで並べる日', () => {
     expect(days[0].date).toBe(latest);
     expect(days.every((d) => d.end > d.start && d.lines.length > 0)).toBe(true);
     expect(days.map((d) => d.date)).toEqual([...days.map((d) => d.date)].sort().reverse());
+    // 前回の登録の日は、上に大きく出すために 1 日だけでも読める
+    expect(await loadCopySourceDay({ username: 'appreview', demo: true }, DEMO_TIMS_PERSON.empNo, latest)).toEqual(days[0]);
     expect(mockedGetData).not.toHaveBeenCalled();
+  });
+  test('1 行の要約は、工数をプロジェクトごとにまとめた時間（出てきた順）', () => {
+    expect(
+      projectTotalsOf([
+        { projectName: '業務システム開発', minutes: 240 },
+        { projectName: '基盤更改', minutes: 180 },
+        { projectName: '業務システム開発', minutes: 60 },
+      ]),
+    ).toEqual([
+      { name: '業務システム開発', minutes: 300 },
+      { name: '基盤更改', minutes: 180 },
+    ]);
   });
 });
 

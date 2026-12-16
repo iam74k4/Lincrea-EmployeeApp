@@ -217,7 +217,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
     <Screen
       footer={
         <Button
-          title={multi && days.length > 0 ? `申請へ進む（${days.length}件）` : '申請へ進む'}
+          title={multi && days.length > 0 ? `次へ（${days.length}件）` : '次へ'}
           onPress={() => {
             // 入力だけで分かる問題は、承認者を選ぶ前に知らせる（出す処理と同じ確かめ。draftProblem）
             if (multi && days.length === 0) return notify('入力項目エラー', '休暇取得日を選択してください');
@@ -239,7 +239,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
         </Section>
       ) : null}
       {/* 見出しは画面の名前（formLabel）と同じなので出さない */}
-      <Section footer={autoTimes ? '時刻は勤務実績から算出しています。必要に応じて修正してください。' : undefined}>
+      <Section footer={autoTimes ? '勤務実績の出勤〜退勤です。' : undefined}>
         <Row first label="申請者" value={me.name} />
         {f.kindChoice ? <SelectField label="種類" value={d.kind} options={kinds.map((k) => ({ value: k, label: k }))} onChange={(k) => set({ kind: k, tmFrom: 0, tmTo: 0, to: d.from })} /> : null}
         {f.transfer ? <DateField label="休日出勤日" value={d.transferDate} onChange={(t) => set({ transferDate: t })} /> : null}

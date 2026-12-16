@@ -114,7 +114,7 @@ function VouchersSignInSheet() {
         />
       ) : step.kind === 'failed' ? (
         <View style={signInStyles.body}>
-          <Text style={[signInStyles.lead, { color: c.text }]}>金券を利用するには、L-Connec+ へのサインインが必要です。会社の Microsoft アカウントでサインインしてください。</Text>
+          <Text style={[signInStyles.lead, { color: c.text }]}>会社の Microsoft アカウントでサインインしてください。</Text>
           <Text style={[signInStyles.lead, { color: c.danger }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
             {step.message}
           </Text>
