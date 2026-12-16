@@ -83,7 +83,7 @@
 | 開き方 | ログインできたとき・起動して前のログインが使えたとき、`Stack.Protected` がログイン後の Stack に替えて最初に出す。各アプリの画面から戻ったとき。パラメーターなし |
 | 出し方 | ログイン後の Stack のいちばん下（押し出しの土台）。大きな見出し（下に送ると縮んで上のバーに収まる）。戻るボタン・戻る操作はない |
 | 読むもの | `fetchMyApps`（`src/myApps/myAppsSource.ts`）: EZCraft のマイアプリの一覧に、EZCraft の外のアプリ（会議室予約・金券。`EXTRA_APPS`）を足したもの。端末の控え（`loadCachedApps`。`myApps.cache`。その人の分・30 日まで） |
-| 書くもの | 端末の控え（`saveCachedApps`）。ログアウト: `logout`（EZCraft の `GET /logout`）→ `signOut({ byUser: true })` |
+| 書くもの | 端末の控え（`saveCachedApps`）。ログアウト: `endServerLogin`（`session/sessionSource.ts`。EZCraft の `GET /logout`。デモは送らない）→ `signOut({ byUser: true })` |
 | 目隠し・書きかけ | どちらもなし |
 
 ### 項目
@@ -133,7 +133,7 @@
 | 検索バーに打つ | サーバーに聞かず、手元の一覧を絞る（正式名・短い名前・アプリケーション ID・説明のどれかに含むもの。大文字・小文字は問わない） | |
 | 検索をやめる（iPhone の「キャンセル」・Android で検索バーを閉じる） | 絞り込みを外す | |
 | 行を押す | 前に押してから 0.8 秒たっていなければ何もしない → 止まっているアプリなら Alert「起動できません」「このアプリはいま止まっています。」 → アプリの画面がなければ Alert（題はアプリの名前）「このアプリは、パソコンの EZCraft（Web）で使ってください。」 → あれば押し出しで開く（`/tims`・`/rooms`・`/payslip`・`/health`・`/tax-notice`・`/qualifications`・`/walk`・`/vouchers`） | |
-| 「ログアウト」 | Alert「ログアウト」「{ユーザー名} からログアウトしますか？」（「キャンセル」・赤の「ログアウト」） → `logout()`（5 秒まで。つながらなくても進む） → `signOut({ byUser: true })` | ログイン画面へ。明細のパスワード・一覧の控え・勤怠登録の通知の予約を消し、CoCoToru・L-Connec+ からも出て、端末のクッキーを消す（[data-flow.md](../data-flow.md#ログアウトと別の人のログイン)） |
+| 「ログアウト」 | Alert「ログアウト」「{ユーザー名} からログアウトしますか？」（「キャンセル」・赤の「ログアウト」） → `endServerLogin`（EZCraft の `GET /logout`。5 秒まで。つながらなくても進む） → `signOut({ byUser: true })` | ログイン画面へ。明細のパスワード・一覧の控え・勤怠登録の通知の予約を消し、CoCoToru・L-Connec+ からも出て、端末のクッキーを消す（[data-flow.md](../data-flow.md#ログアウトと別の人のログイン)） |
 
 読み込み中・入り直しは共通の決まりのとおり（くるくるは一覧の代わりに出す）。
 

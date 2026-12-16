@@ -16,7 +16,6 @@ import { router, Stack, useFocusEffect } from 'expo-router';
 import { describeError, SessionExpiredError } from '../server/http';
 import { fetchMyApps } from '../myApps/myAppsSource';
 import type { MyApp } from '../models/myApp';
-import { logout } from '../auth/login';
 import { versionLabel } from '../core/appVersion';
 import { MyAppRow } from '../components/MyAppRow';
 import { useWithSession } from '../components/ui/useServerData';
@@ -24,8 +23,8 @@ import { Icon } from '../platform/icons';
 import { appOrder, displayName, knownApp } from '../myApps/knownApps';
 import { appsBySystem } from '../myApps/extraApps';
 import { useSession } from '../session/SessionContext';
+import { endServerLogin } from '../session/sessionSource';
 import { isDemoSession } from '../demo/demoAccount';
-import { DEMO_APPS } from '../demo/demoApps';
 import { loadCachedApps, saveCachedApps } from '../myApps/myAppsCache';
 import { useColors, type Colors } from '../core/theme';
 
@@ -100,7 +99,8 @@ export function MyAppsScreen() {
     const run = (async () => {
       try {
         // ログインが切れていたら、その場で入り直して、もう一度読む（入り直すときにつながらなかっただけなら、「つながりません」を出す）
-        const result: MyApp[] = demo ? DEMO_APPS : await withSession(fetchMyApps);
+        // 一覧の取り先が、デモなら見本を返す（サーバーに聞かない）
+        const result: MyApp[] = session ? await withSession(() => fetchMyApps(session)) : [];
         if (focusedRef.current) {
           fresh.current = true;
           fromCache.current = false;
@@ -116,7 +116,7 @@ export function MyAppsScreen() {
     });
     loading.current = run;
     return run;
-  }, [handleError, withSession, username, demo]);
+  }, [handleError, withSession, username, demo, session]);
 
   // この画面が前に出るたびに読み直す。
   //   - 最初に開いたとき
@@ -187,7 +187,7 @@ export function MyAppsScreen() {
         text: 'ログアウト',
         style: 'destructive',
         onPress: async () => {
-          if (!demo) await logout(); // サーバー側のログインも終わらせる（デモはつないでいない）
+          if (session) await endServerLogin(session); // サーバー側のログインも終わらせる（デモはつないでいないので、何も送らない）
           signOut({ byUser: true }); // 守り役がログイン画面へ戻す。覚えさせた明細のパスワードも消す
         },
       },

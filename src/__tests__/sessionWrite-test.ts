@@ -1,7 +1,5 @@
 // 内部の口で DB に書く（src/server/ezcraft/session/write.ts）: ページの Db.getTable(...).insert などと同じ欄を、同じ形に包んで送る。
 // 端末の暗号の部品は、同じ計算を Node の crypto・zlib でする物に置き換える（サーバーの側の戻し方で、送った中身に戻ることを確かめる）。
-import { createDecipheriv, createHash } from 'crypto';
-import { inflateRawSync } from 'zlib';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetch as expoFetch } from 'expo/fetch';
 
@@ -11,62 +9,16 @@ import { forgetTables, inTransaction, WriteUnknownError } from '../server/ezcraf
 import { forgetCsrf } from '../server/ezcraft/serverRules';
 import { NetworkError } from '../server/http';
 import { ezcraftCipher, type EzcraftCipher } from '../platform/ezcraftCipher';
+import { unpack } from './support/nodeCipher';
 
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 // 端末の部品と同じ計算（modules/ezcraft-cipher の Swift・Kotlin と同じ手順）を、Node でする
-jest.mock('../platform/ezcraftCipher', () => {
-  const crypto = jest.requireActual<typeof import('crypto')>('crypto');
-  const zlib = jest.requireActual<typeof import('zlib')>('zlib');
-  const evp = (password: Buffer, salt: Buffer) => {
-    let derived = Buffer.alloc(0);
-    let block = Buffer.alloc(0);
-    while (derived.length < 48) {
-      block = crypto.createHash('md5').update(Buffer.concat([block, password, salt])).digest();
-      derived = Buffer.concat([derived, block]);
-    }
-    return { key: derived.subarray(0, 32), iv: derived.subarray(32, 48) };
-  };
-  return {
-    ezcraftCipher: {
-      pbkdf2Sha256: jest.fn(async (password: string, salt: string, iterations: number, keyBytes: number) =>
-        crypto.pbkdf2Sync(Buffer.from(password, 'utf8'), Buffer.from(salt, 'utf8'), Math.min(iterations, 1000), keyBytes, 'sha256').toString('base64'),
-      ),
-      deflateRawBase64: jest.fn(async (text: string) => zlib.deflateRawSync(Buffer.from(text, 'utf8')).toString('base64')),
-      aesEncrypt: jest.fn(async (plaintext: string, passphrase: string) => {
-        const salt = crypto.randomBytes(8);
-        const { key, iv } = evp(Buffer.from(passphrase, 'utf8'), salt);
-        const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
-        const sealed = Buffer.concat([cipher.update(Buffer.from(plaintext, 'utf8')), cipher.final()]);
-        return Buffer.concat([Buffer.from('Salted__'), salt, sealed]).toString('base64');
-      }),
-    },
-  };
-});
+jest.mock('../platform/ezcraftCipher', () => jest.requireActual('./support/nodeCipher').cipherModule());
 
 const mockedFetch = expoFetch as jest.MockedFunction<typeof expoFetch>;
 const cipher = ezcraftCipher as jest.Mocked<EzcraftCipher>;
 
-/** サーバーの側の戻し方（CryptoJS.AES.decrypt と zlib.inflateRawSync と同じ） */
-function unpack(body: string, passphrase: string): string {
-  const chunks = JSON.parse(body) as string[];
-  const base64 = chunks
-    .map((chunk) => {
-      const raw = Buffer.from(chunk, 'base64');
-      expect(raw.subarray(0, 8).toString()).toBe('Salted__');
-      const salt = raw.subarray(8, 16);
-      let derived = Buffer.alloc(0);
-      let block = Buffer.alloc(0);
-      while (derived.length < 48) {
-        block = createHash('md5').update(Buffer.concat([block, Buffer.from(passphrase, 'utf8'), salt])).digest();
-        derived = Buffer.concat([derived, block]);
-      }
-      const decipher = createDecipheriv('aes-256-cbc', derived.subarray(0, 32), derived.subarray(32, 48));
-      return Buffer.concat([decipher.update(raw.subarray(16)), decipher.final()]).toString('utf8');
-    })
-    .join('');
-  return inflateRawSync(Buffer.from(base64, 'base64')).toString('utf8');
-}
 
 const SCREEN = { app: 'L_Tims', form: 'frmAttendanceDtl' };
 const MAIN = '<!DOCTYPE html><html lang="ja" _t="token-1" _ver="1.2.3" envlabel="本番" logocolor="#fff"><body></body></html>';

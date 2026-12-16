@@ -197,8 +197,12 @@ const KIND_OF: Record<string, HistoryKind> = {
   インセンティブ: 'incentive',
 };
 
-export function historyOf(raw: unknown): VoucherHistory[] {
-  return list(raw).flatMap((r) => {
+/**
+ * 履歴の行。offset は、この 1 回ぶんを読み始めた位置。出さない行（知らない種別）も数えて、行ごとに「次の位置」（next）を持たせる
+ * （続きを、出している件数ではなく、L-Connec+ の一覧での位置から読むため。出さない行があっても、同じ所を読み直し続けない）
+ */
+export function historyOf(raw: unknown, offset = 0): VoucherHistory[] {
+  return list(raw).flatMap((r, i) => {
     const kind = KIND_OF[str(r.type)];
     const id = str(r.id);
     if (!kind) return [];
@@ -211,14 +215,34 @@ export function historyOf(raw: unknown): VoucherHistory[] {
         at: minuteOf(r.created_at),
         status: kind === 'apply' || kind === 'incentive' ? (str(r.status) as ApplyStatus) || null : null,
         detailId: kind === 'import' || !id ? null : id,
+        next: offset + i + 1,
       },
     ];
   });
 }
 
+/** 1 回の「続きを読む」で、出せる行が 1 つもない回を読み飛ばす回数の上限（読み続けて止まらないことがないように） */
+const SKIP_EMPTY_PAGES = 5;
+
+/**
+ * offset から先の 1 回ぶんを読んで、出せる行にする。L-Connec+ が行を返したのに出せる行が 1 つもなければ（どれも知らない種別など）、
+ * その先を続けて読む: 0 件を返すと、画面は「もう続きはない」と受け取って、その先の行が出なくなるため
+ */
+export async function readPage<T>(offset: number, read: (offset: number) => Promise<unknown>, rows: (raw: unknown, offset: number) => T[]): Promise<T[]> {
+  let at = offset;
+  for (let i = 0; i <= SKIP_EMPTY_PAGES; i++) {
+    const raw = await read(at);
+    const found = rows(raw, at);
+    const count = list(raw).length;
+    if (found.length > 0 || count === 0) return found;
+    at += count;
+  }
+  return [];
+}
+
 /** 履歴（新しい順。offset から先の 1 回ぶん） */
 export async function fetchHistory(offset: number, options: Options = {}): Promise<VoucherHistory[]> {
-  return historyOf(await getJson<unknown>('/money-ticket/history', offset > 0 ? { offset } : {}, options));
+  return readPage(offset, (at) => getJson<unknown>('/money-ticket/history', at > 0 ? { offset: at } : {}, options), historyOf);
 }
 
 // ---- 申請 ----
@@ -315,8 +339,8 @@ export async function fetchTransfer(id: string, direction: VoucherTransfer['dire
 
 // ---- 判定する申請 ----
 
-export function approvalsOf(raw: unknown): ApprovalItem[] {
-  return list(raw).flatMap((r) => {
+export function approvalsOf(raw: unknown, offset = 0): ApprovalItem[] {
+  return list(raw).flatMap((r, i) => {
     const id = str(r.apply_id);
     if (!id) return [];
     return [
@@ -329,6 +353,7 @@ export function approvalsOf(raw: unknown): ApprovalItem[] {
         usage: str(r.apply_usage_classification),
         amount: num(r.amounts),
         status: str(r.apply_status),
+        next: offset + i + 1,
       },
     ];
   });
@@ -336,7 +361,8 @@ export function approvalsOf(raw: unknown): ApprovalItem[] {
 
 /** 判定する申請（decided: 判定済み。新しい順。offset から先の 1 回ぶん。Web 版と同じく、offset はいま出している件数） */
 export async function fetchApprovals(decided: boolean, offset = 0, options: Options = {}): Promise<ApprovalItem[]> {
-  return approvalsOf(await getJson<unknown>('/money-ticket/approval', { offset, status: decided ? 'APPROVAL' : 'UNDECIDED' }, options));
+  const status = decided ? 'APPROVAL' : 'UNDECIDED';
+  return readPage(offset, (at) => getJson<unknown>('/money-ticket/approval', { offset: at, status }, options), approvalsOf);
 }
 
 // ---- 書き込み ----

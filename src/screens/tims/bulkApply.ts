@@ -27,15 +27,19 @@ export async function sendBulk(
   onSent();
   const failed = results.filter((r) => r.error);
   const done = results.length - failed.length;
+  // 出せたが、承認依頼のメールを送れなかった日
+  const unmailed = results.filter((r) => !r.error && r.mailed === false);
+  const mailNote = unmailed.length > 0 ? `次の日付は、承認者へのメールを送れませんでした。承認者に知らせてください。\n${unmailed.map((r) => shortDate(r.date)).join('、')}` : '';
   const notSent = ok ? [] : dates.filter((d) => !results.some((r) => r.date === d));
   await notify(
     title,
     failed.length === 0 && notSent.length === 0
-      ? `${done}件申請しました。承認までお待ちください。`
+      ? [`${done}件申請しました。承認までお待ちください。`, mailNote].filter(Boolean).join('\n\n')
       : [
           done > 0 ? `${done}件申請しました。` : '',
           failed.length > 0 ? ['次の日付は申請できませんでした。', ...failed.map((r) => `${shortDate(r.date)}  ${r.error}`)].join('\n') : '',
           notSent.length > 0 ? `ログインの有効期限が切れたため、次の日付は申請していません。\n${notSent.map(shortDate).join('、')}` : '',
+          mailNote,
           failed.some((r) => r.unsure) ? '保存を確認できなかった日付は、申請が完了している場合があります。申請一覧でご確認ください。' : '',
         ]
           .filter(Boolean)

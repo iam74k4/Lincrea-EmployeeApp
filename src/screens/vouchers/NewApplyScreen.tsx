@@ -453,7 +453,7 @@ function ApplyForm({ base }: { base: VoucherFormBase }) {
           <SearchField first label="承認者" value={a.person.name} search={searchApprover} onPick={(person) => pickApprover(i, person)} hint={PEOPLE_HINT} />
         </Section>
       ))}
-      <Section footer={`承認者を押すと、変更できます。第１承認者は ${MAX_FIRST_APPROVERS} 人まで追加できます。最終承認者は外せません。`}>
+      <Section footer={`承認者を押すと、変更できます。第１承認者は ${MAX_FIRST_APPROVERS} 人まで設定できます。最終承認者は外せません。`}>
         {firsts < MAX_FIRST_APPROVERS ? (
           <SearchField first label="第１承認者" value="" placeholder="追加" search={searchApprover} onPick={(person) => pickApprover(null, person)} hint={PEOPLE_HINT} />
         ) : (

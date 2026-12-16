@@ -1,7 +1,7 @@
 // 時間割の寸法と、指の位置から会議室の列・時刻を出す計算、枠を横に動かすときの列と横の送り（src/screens/rooms/gridGeometry.ts）。
 import { DEMO_ROOM_RULES } from '../demo/demoRooms';
 import { spanAt } from '../rooms/roomRules';
-import { blockBox, COLUMN_HYSTERESIS, columnAt, EDGE_ZONE, edgeScroll, gridHeight, HOUR, PAD, pointAt, PX, yOf } from '../screens/rooms/gridGeometry';
+import { blockBox, COLUMN_HYSTERESIS, columnAt, EDGE_ZONE, edgeScroll, gridHeight, HOUR, PAD, pointAt, PX, yOf } from '../rooms/gridGeometry';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -33,7 +33,7 @@ import { NativeModules } from 'react-native';
 
 import { forgetCsrf, rememberCsrf } from '../server/ezcraft/serverRules';
 import { NetworkError, pathOf, serverFetch as fetch } from '../server/http';
-import { SERVER_URL } from '../core/config';
+import { SERVER_URL, SIGN_OUT_TIMEOUT_MS } from '../core/config';
 import { cognitoStorage, loadCognitoStorage } from './cognitoStorage';
 
 /** ログインしていないと開けないページ。ログイン後の行き先にも、ログインできたかの確認にも使う */
@@ -166,7 +166,7 @@ export function forgetServerLogin(): void {
 export async function logout(): Promise<void> {
   try {
     // 電波がないときに、ログアウトのボタンを押したまま待たせない（サーバーのログインは、期限で切れる）
-    await fetch(`${SERVER_URL}/logout`, { credentials: 'include' }, 5_000);
+    await fetch(`${SERVER_URL}/logout`, { credentials: 'include' }, SIGN_OUT_TIMEOUT_MS);
   } catch (e) {
     if (__DEV__) console.log(`[logout] NG ${e instanceof Error ? e.message : String(e)}`);
   }

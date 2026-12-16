@@ -87,7 +87,8 @@
           "color": "#007AFF"
         }
       ],
-      "./plugins/withAndroidReleaseSigning"
+      "./plugins/withAndroidReleaseSigning",
+      "expo-status-bar"
     ],
     "scheme": "lincrea",
     "extra": {

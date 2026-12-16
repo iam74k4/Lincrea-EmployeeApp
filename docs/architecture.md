@@ -98,8 +98,8 @@ flowchart LR
 | ログイン | amazon-cognito-identity-js（EZCraft の Cognito。SRP）・expo-local-authentication（Face ID・指紋） | `src/auth/` |
 | サインインのシート・見えないページ | react-native-webview（[patches/](../patches/) で直した版に固定） | CoCoToru・L-Connec+ のサインイン、明細の PDF |
 | 暗号 | expo-crypto（SHA-256・乱数）・自前の部品 `modules/ezcraft-cipher`（PBKDF2・AES・raw deflate） | EZCraft の内部の口の包み、S3 の署名 |
-| 端末の機能 | expo-notifications・expo-image-picker・expo-sharing・expo-file-system・expo-screen-capture・expo-haptics・expo-symbols・expo-glass-effect・自前の部品 `modules/health` | 通知・領収書の写真・ファイルの共有・切り替え画面の目隠し・歩数 など |
-| テスト | jest-expo（`src/__tests__/*-test.ts`） | `npm test` |
+| 端末の機能 | expo-notifications・expo-image-picker・expo-image-manipulator・expo-sharing・expo-file-system・expo-screen-capture・expo-haptics・expo-symbols・expo-glass-effect・自前の部品 `modules/health` | 通知・領収書の写真（選ぶ・撮る・縮める）・ファイルの共有・切り替え画面の目隠し・歩数 など |
+| テスト | jest-expo（`src/__tests__/*-test.ts`。テストどうしで使う準備は `src/__tests__/support/`） | `npm test` |
 
 EAS は使わない（`eas.json`・`expo-updates` はない）。版は GitHub Actions で作って配る（[distribution.md](distribution.md)・[android-release.md](android-release.md)）。
 
@@ -123,7 +123,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | 7 | `app/` | Expo Router のルート。パラメータを読み、ヘッダーの設定をして、画面を出すだけ | 画面の中身（`screens/` に置く） |
 | 6 | `screens/` | 画面。`LoginScreen`・`MyAppsScreen` と、アプリごとのフォルダ（`tims/` `payslip/` `health/` `qualifications/` `walk/` `rooms/` `vouchers/`） | `*Source.ts`・`server/` の import |
-| 5 | `components/` | 画面の部品。共通の部品とフックは `components/ui/`（`kit.tsx`・`pickers.tsx`・`swipe.tsx`・`tabBar.tsx`・`useServerData.ts`・`useWrite.ts`・`useUnsavedGuard.ts`・`usePrivacyScreen.ts`） | 同上 |
+| 5 | `components/` | 画面の部品。共通の部品とフックは `components/ui/`（`kit.tsx`・`pickers.tsx`〔選ぶ部品の入口。中身は `pickers/` に種類ごと〕・`swipe.tsx`・`tabBar.tsx`・`useServerData.ts`・`useWrite.ts`・`useMoreItems.ts`・`useUnsavedGuard.ts`・`usePrivacyScreen.ts`） | 同上 |
 | 4 | 機能のフォルダ | 決まり（時間の計算・申請の状態・入力の確かめ）と、取り先を決める `*Source.ts`。`models/` の型だけを扱う | 表・列の名前、JSON の生の形 |
 | 3 | `auth/` | ログインの流れ・Face ID・資格情報の保存 | — |
 | 2 | `server/` | 外部システムとの通信。`http.ts` は共通、相手ごとに `ezcraft/`・`cocotoru/`・`lconnect/`。返事を `models/` の型に直す | 画面の文言の組み立て |
@@ -187,7 +187,7 @@ LincreaApp/
     ├── platform/        1 端末ごとの部品の包み
     ├── core/            1 つなぎ先・時計・暦（日付の書き方・日本の祝日も）・文字・テーマ・版の名前・シートを出す頼み（sheetRequest）
     ├── shims/           1 Metro で差し替える部品
-    └── __tests__/       単体テスト（*-test.ts）
+    └── __tests__/       単体テスト（*-test.ts）と、テストどうしで使う準備（support/）
 ```
 
 ### `server/` の中
@@ -261,6 +261,7 @@ LincreaApp/
 3. 画面を `src/screens/<アプリ>/` に、ルートを `src/app/(app)/<アプリ>/` に置く（ルートは画面を出すだけ）。
 4. [src/myApps/knownApps.ts](../src/myApps/knownApps.ts) に名前・アイコン・`route` を足す。EZCraft の外のアプリなら `extraApps.ts` にも足す。
    審査で見せるなら `src/demo/demoApps.ts` の `DEMO_APPS` に足す。
+   アプリの登録簿（`knownApps.ts`・ルート・`demoApps.ts`・EZCraft の外なら `extraApps.ts`）がそろっているかは、`src/__tests__/appRegistry-test.ts` と `demo-test.ts` が確かめる。
 5. 同僚の金額・個人の情報を出す画面は `usePrivacyScreen` を使う。書きかけを持つ画面は `useUnsavedGuard` を使う（[screens.md](screens.md#共通の決まり)）。
 6. この文書・[data-flow.md](data-flow.md)・[screens.md](screens.md) の表に足す。
 

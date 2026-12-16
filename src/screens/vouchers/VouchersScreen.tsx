@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Badge, Button, CardList, Empty, Row, Section } from '../../components/ui/kit';
+import { useMoreItems } from '../../components/ui/useMoreItems';
 import { dateLabel } from '../../core/calendar';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
@@ -13,7 +14,7 @@ import type { VoucherHistory, VoucherLot } from '../../models/vouchers';
 import { useSignedInSession } from '../../session/SessionContext';
 import { expiresSoon, totalOf, yen } from '../../vouchers/voucherRules';
 import { canWriteVouchers, loadMoreHistory, loadVoucherHome } from '../../vouchers/vouchersSource';
-import { HistoryRow, Pair, useMoreItems, VouchersLoaded, VouchersNote } from './voucherParts';
+import { HistoryRow, Pair, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const keyOf = (h: VoucherHistory) => h.id;
 

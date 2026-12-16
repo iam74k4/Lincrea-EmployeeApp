@@ -9,7 +9,7 @@ import { PAYSLIP_MAIN } from '../screens';
 import { getData, getUrlStatus, ShapeError } from '../session/client';
 import { ident, joinSql, sql } from '../session/sql';
 import { insertOutside } from '../session/write';
-import { textOf } from '../values';
+import { calendarDateOf, textOf } from '../values';
 import { PageBlowfish } from './blowfish';
 import { pageSecrets } from './pageSecrets';
 
@@ -40,9 +40,11 @@ export async function fetchPayslipList(bf: PageBlowfish, empNo: string, year: nu
   return rows.flatMap((r) => {
     const kind = textOf(r.kind);
     const payDateRaw = textOf(r.pay_date);
-    const m = payDateRaw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
-    if (!isPayslipKind(kind) || !m) return [];
-    return [{ kind, title: textOf(r.pay_details), payDate: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, payDateRaw }];
+    // 画面に出す日付は、サーバーが時刻と時差つきで返しても、日本の暦の日にする（頭の 10 字を取ると 1 日前になる。values.ts）。
+    // 明細を引く条件には、ページと同じく、返ってきた字のまま（payDateRaw）を使う
+    const payDate = calendarDateOf(payDateRaw);
+    if (!isPayslipKind(kind) || !payDate) return [];
+    return [{ kind, title: textOf(r.pay_details), payDate, payDateRaw }];
   });
 }
 

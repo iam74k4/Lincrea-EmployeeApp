@@ -299,9 +299,12 @@ export class DayRuleError extends Error {}
 
 /**
  * 日を登録する（ページの btnIns_onClick L10960-11093）。休暇1が全日の休暇・欠勤なら、出退勤・休憩・工数を空にして書く。
- * 確かめ（validateDay）と「休憩がありません」の確認は、画面が先にする
+ * 確かめ（validateDay）は画面が先にして文を出すが、ここでもう一度確かめる（画面でない入口から呼ばれても、確かめを通らない値を書かない）。
+ * 「休憩がありません」の確認は、画面がする
  */
 export async function saveDay(session: Session, form: DayForm, draft: DayDraft, now: Date = new Date()): Promise<void> {
+  const errors = validateDay(draft);
+  if (errors.length > 0) throw new DayRuleError(errors.join('\n'));
   if (session.demo) return demo.saveDemoDay(form, draft);
   const { person, date, workType, empClass } = form;
   const empNo = person.empNo;

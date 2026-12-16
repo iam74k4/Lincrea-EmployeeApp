@@ -67,7 +67,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: ./.github/actions/prepare-ios
         with:
           xcode-app: ${{ vars.XCODE_APP }}
@@ -95,7 +95,7 @@ jobs:
       group: testflight-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # 古い実行のやり直し（Re-run）で、古いコードを、新しいビルド番号の版として送らない（使っている人に、前の版が届いてしまう）。
       # 手順書だけのマージのあとなどで止まったら、Actions の「Run workflow」で develop を選んで出し直す（docs/distribution.md）
@@ -167,7 +167,7 @@ jobs:
       # ソースマップを、ビルド番号の名前で 90 日残す（TestFlight の版の期限と同じ）
       - name: ソースマップを残す
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sourcemap-${{ steps.prepare.outputs.build-number }}-${{ github.sha }}
           path: ${{ runner.temp }}/sourcemap/

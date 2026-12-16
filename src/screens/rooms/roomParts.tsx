@@ -1,12 +1,12 @@
 // 会議室予約の画面で共通に使う部品: 日を送る帯・1 日の時間の帯・見本の知らせ・予約の画面を開く道・取消の確かめの文・シートに出すもの・読み込みの表示・見出しの下から始める枠。
 import { router } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 
-import { Button, Loaded, Note } from '../../components/ui/kit';
+import { Loaded, Note, type LoadedProps } from '../../components/ui/kit';
 import { Calendar, Sheet } from '../../components/ui/pickers';
-import { useServerData, type LoadFailure } from '../../components/ui/useServerData';
+import { useServerData } from '../../components/ui/useServerData';
 import { addDays, dateLabel, dateOf, WEEKDAYS } from '../../core/calendar';
 import { useColors } from '../../core/theme';
 import type { Reservation, RoomRules } from '../../models/rooms';
@@ -109,40 +109,9 @@ export function RoomsNote() {
   return <Note text="サンプルデータを表示しています。CoCoToru とは連携していません（予約・変更・取消はこの端末内のみに反映されます）。" />;
 }
 
-/**
- * 読み込み中・読めなかったときの表示（Loaded と同じ）。CoCoToru へのサインインのシートを閉じて読めなかったときは、
- * 「いま使えません」ではなく、サインインが要ることと「サインイン」の押し手を出す（押すと読み直し、シートが開く）
- */
-export function RoomsLoaded<T>({
-  data,
-  failure,
-  loading,
-  onRetry,
-  children,
-}: {
-  data: T | null;
-  failure: LoadFailure | null;
-  loading: boolean;
-  onRetry: () => void;
-  children: (data: T) => ReactNode;
-}) {
-  const c = useColors();
-  if (data === null && failure?.kind === 'signIn') {
-    return (
-      <View style={styles.signIn}>
-        <Text style={[styles.signInTitle, { color: c.text }]} accessibilityRole="header">
-          サインインが必要です
-        </Text>
-        <Text style={[styles.signInText, { color: c.textSecondary }]}>会議室予約を利用するには、CoCoToru へのサインインが必要です。</Text>
-        <Button title="サインイン" onPress={onRetry} />
-      </View>
-    );
-  }
-  return (
-    <Loaded data={data} failure={failure} loading={loading} onRetry={onRetry}>
-      {children}
-    </Loaded>
-  );
+/** 読み込み中・読めなかったときの表示（Loaded）。サインインのシートを閉じて読めなかったときは、サインインが要ることを出す */
+export function RoomsLoaded<T>(props: LoadedProps<T>) {
+  return <Loaded {...props} signIn="会議室予約を利用するには、CoCoToru へのサインインが必要です。" />;
 }
 
 /**
@@ -280,9 +249,6 @@ const styles = StyleSheet.create({
   todayChip: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
   todayText: { fontSize: 14, fontWeight: '600' },
   calendar: { paddingBottom: 8 },
-  signIn: { paddingHorizontal: 16, paddingVertical: 40, gap: 12 },
-  signInTitle: { fontSize: 20, fontWeight: '600', textAlign: 'center' },
-  signInText: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
   scale: { height: 16, marginHorizontal: 16 },
   scaleText: { position: 'absolute', fontSize: 11, fontVariant: ['tabular-nums'], transform: [{ translateX: -4 }] },
   track: { height: 10, borderRadius: 5, overflow: 'hidden' },

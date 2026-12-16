@@ -17,26 +17,9 @@ import {
 } from '../auth/payslipPassword';
 
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
-jest.mock('expo-constants', () => ({
-  __esModule: true,
-  ExecutionEnvironment: { Bare: 'bare', Standalone: 'standalone', StoreClient: 'storeClient' },
-  default: { executionEnvironment: 'bare' },
-}));
-jest.mock('expo-local-authentication', () => ({
-  AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2, IRIS: 3 },
-  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
-  hasHardwareAsync: jest.fn(),
-  isEnrolledAsync: jest.fn(),
-  getEnrolledLevelAsync: jest.fn(),
-  supportedAuthenticationTypesAsync: jest.fn(),
-  authenticateAsync: jest.fn(),
-}));
-jest.mock('expo-secure-store', () => ({
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
-  getItemAsync: jest.fn(),
-  setItemAsync: jest.fn(),
-  deleteItemAsync: jest.fn(),
-}));
+jest.mock('expo-constants', () => jest.requireActual('./support/deviceMocks').constants());
+jest.mock('expo-local-authentication', () => jest.requireActual('./support/deviceMocks').localAuthentication());
+jest.mock('expo-secure-store', () => jest.requireActual('./support/deviceMocks').secureStore());
 jest.mock('../auth/login', () => ({ loginWithRefreshToken: jest.fn(), RefreshExpiredError: class extends Error {} }));
 jest.mock('../auth/rememberedUsername', () => ({ loadRememberedUsername: jest.fn(async () => null) }));
 

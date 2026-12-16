@@ -5,7 +5,7 @@
 // アプリは、打った語（空白で区切る）をすべて、名前・かな・社員番号・部署のどれかに含む人を、自分と同じ部署の人を先に、かな順で出す。
 // 自分と、選んである人は出さない。
 // 被配分者は、組織（本部・ブロック・チーム。EZCraft の組織の木）ごとにまとめても選べる（searchUnits）。
-import { foldText, matchesWords } from '../core/text';
+import { foldText, hasWords, matchesWords, wordsOf } from '../core/text';
 import type { VoucherPerson, VoucherUnit } from '../models/vouchers';
 
 /** 一度に出す人数（多すぎると選べない。語を足して絞ってもらう） */
@@ -25,15 +25,34 @@ const despace = (text: string) => text.replace(/[\s　]+/g, '');
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * 人ごとの、比べる字（名前・かな・社員番号・部署を、空白を除いて foldText したもの）と、並べる字（かな）。
+ * 字を打つたびに全員の 4 つの欄をそろえ直さないよう、人（一覧の同じ物）ごとに一度だけ作って覚える。
+ * かなはあとから届く（はじめは、かななしで探すことがある）ので、作ったときの字と違えば作り直す
+ */
+type Folded = { name: string; kana: string; id: string; dept: string; fields: readonly string[]; order: string };
+const foldedPeople = new WeakMap<VoucherPerson, Folded>();
+
+function foldedOf(p: VoucherPerson, kana: string): Folded {
+  const kept = foldedPeople.get(p);
+  if (kept && kept.kana === kana && kept.name === p.name && kept.id === p.id && kept.dept === p.dept) return kept;
+  const order = foldText(despace(kana));
+  const made: Folded = { name: p.name, kana, id: p.id, dept: p.dept, fields: [foldText(despace(p.name)), order, foldText(despace(p.id)), foldText(despace(p.dept))], order };
+  foldedPeople.set(p, made);
+  return made;
+}
+
 export function searchPeople(people: readonly VoucherPerson[], text: string, { readings, me, exclude = [] }: PeopleSearch): VoucherPerson[] {
   const hidden = new Set(exclude);
   if (me) hidden.add(me.id);
   const myDept = me?.dept ?? '';
+  // matchesWords と同じ当て方。人の側の字だけ、覚えたものを使う
+  const words = wordsOf(text);
   return people
     .filter((p) => !hidden.has(p.id))
-    .map((p) => ({ p, kana: readings.get(p.id) ?? '' }))
-    .filter(({ p, kana }) => matchesWords([p.name, kana, p.id, p.dept].map(despace), text))
-    .map(({ p, kana }) => ({ p, near: myDept !== '' && p.dept === myDept, order: foldText(despace(kana)) }))
+    .map((p) => ({ p, folded: foldedOf(p, readings.get(p.id) ?? '') }))
+    .filter(({ folded }) => hasWords(folded.fields, words))
+    .map(({ p, folded }) => ({ p, near: myDept !== '' && p.dept === myDept, order: folded.order }))
     // 同じ部署の人 → かなの分かる人（かな順） → かなの分からない人（名前順）
     .sort((a, b) => Number(b.near) - Number(a.near) || Number(!a.order) - Number(!b.order) || compare(a.order, b.order) || compare(a.p.name, b.p.name))
     .slice(0, PEOPLE_SHOWN)
@@ -60,7 +79,7 @@ export function searchUnits(units: readonly VoucherUnit[], people: readonly Vouc
   const byId = new Map(people.map((p) => [p.id, p]));
   const mine = (u: VoucherUnit) => me !== null && u.memberIds.includes(me.id);
   const typed = text.trim() !== '';
-  const order = (p: VoucherPerson) => foldText(despace(readings.get(p.id) ?? ''));
+  const order = (p: VoucherPerson) => foldedOf(p, readings.get(p.id) ?? '').order;
   return units
     .map((unit, i) => ({ unit, i, mine: mine(unit) }))
     .filter(({ unit, mine }) => (typed ? matchesWords([despace(unit.name), unit.kind], text) : mine))

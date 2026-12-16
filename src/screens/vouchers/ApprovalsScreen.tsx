@@ -3,11 +3,12 @@
 import { useCallback, useState } from 'react';
 
 import { CardList, Empty, Segmented } from '../../components/ui/kit';
+import { useMoreItems } from '../../components/ui/useMoreItems';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import type { ApprovalItem } from '../../models/vouchers';
 import { useSignedInSession } from '../../session/SessionContext';
 import { canWriteVouchers, loadApprovals, loadMoreApprovals } from '../../vouchers/vouchersSource';
-import { ApprovalRow, openApply, openJudge, useMoreItems, VouchersLoaded, VouchersNote } from './voucherParts';
+import { ApprovalRow, openApply, openJudge, VouchersLoaded, VouchersNote } from './voucherParts';
 
 type Tab = 'pending' | 'decided';
 const TABS = [

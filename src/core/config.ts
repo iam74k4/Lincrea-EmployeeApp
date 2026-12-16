@@ -34,3 +34,9 @@ export const LCONNECT_REGION = 'ap-northeast-1';
 export const LCONNECT_USER_POOL_ID = 'ap-northeast-1_OLGWMIMTi';
 export const LCONNECT_IDENTITY_POOL_ID = 'ap-northeast-1:d6d85ddf-7549-4a26-b764-57b70f869cc8';
 export const LCONNECT_RECEIPT_BUCKET = 'prd-lincrea-portal-receipt-storage';
+
+/**
+ * ログアウトで、サーバー側のサインインを終わらせる 1 回の通信を待つ長さ（EZCraft・CoCoToru・Microsoft・L-Connec+ で同じ）。
+ * 電波がないときに、ログアウトのボタンを押したまま長く待たせない（終わらせられなくても、端末の控えとクッキーは消す）
+ */
+export const SIGN_OUT_TIMEOUT_MS = 5_000;

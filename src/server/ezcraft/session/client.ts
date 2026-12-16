@@ -92,21 +92,7 @@ type Call = {
  */
 export async function getData(query: Sql, options: { screen: RunScreen; signal?: AbortSignal; transId?: number; allowPartial?: boolean }): Promise<GetDataResult> {
   const at = Date.now();
-  const json = await call(
-    {
-      path: '/procedure/BigData/getData/',
-      method: 'POST',
-      plain: [
-        ['transId', String(options.transId ?? 0)],
-        ['base64[target]', 'kei'],
-        ['base64[stringify]', 'false'],
-        ['authAccess', RUN_SCREEN_ACCESS],
-      ],
-      sealed: { name: 'kei', text: query.text },
-    },
-    options.screen,
-    options.signal,
-  );
+  const json = await call(sqlRequest('/procedure/BigData/getData/', query, options.transId), options.screen, options.signal);
   const result = rowsOf(json);
   if (__DEV__) console.log(`[内部の口] 読み取り ${result.rows.length}件${result.truncated ? '（上限で切られた）' : ''} ${((Date.now() - at) / 1000).toFixed(2)}秒`);
   if (result.truncated && !options.allowPartial) throw new TooManyRowsError();
@@ -118,21 +104,22 @@ export async function getData(query: Sql, options: { screen: RunScreen; signal?:
  * 表の定義（ez_table・ez_column）と「ログインした人」（select #ezc_user_info）を読むためだけに使う（session/write.ts）
  */
 export async function execSql(query: Sql, options: { screen: RunScreen; signal?: AbortSignal; transId?: number }): Promise<unknown> {
-  return call(
-    {
-      path: '/tblCmn/execSql/',
-      method: 'POST',
-      plain: [
-        ['transId', String(options.transId ?? 0)],
-        ['base64[target]', 'kei'],
-        ['base64[stringify]', 'false'],
-        ['authAccess', RUN_SCREEN_ACCESS],
-      ],
-      sealed: { name: 'kei', text: query.text },
-    },
-    options.screen,
-    options.signal,
-  );
+  return call(sqlRequest('/tblCmn/execSql/', query, options.transId), options.screen, options.signal);
+}
+
+/** SQL を 1 つ送る頼み（getData と execSql で同じ形。SQL は包んで「kei」の欄に入れる） */
+function sqlRequest(path: string, query: Sql, transId = 0): Parameters<typeof call>[0] {
+  return {
+    path,
+    method: 'POST',
+    plain: [
+      ['transId', String(transId)],
+      ['base64[target]', 'kei'],
+      ['base64[stringify]', 'false'],
+      ['authAccess', RUN_SCREEN_ACCESS],
+    ],
+    sealed: { name: 'kei', text: query.text },
+  };
 }
 
 /** 書き込み・トランザクションの返事（ページの Db の結果と同じ物） */

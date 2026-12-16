@@ -40,6 +40,8 @@ export type VoucherHistory = {
   status: ApplyStatus | null;
   /** 開く詳細（申請・受け渡しの id。インポートなど、詳細のないものは null） */
   detailId: string | null;
+  /** 続きを読む位置（L-Connec+ の一覧での、この行の次。アプリが出さない行も数える。デモなど、位置のないものは持たない） */
+  next?: number;
 };
 
 /** 申請種別（アプリから申請できるもの。L-Connec+ にはほかに「インセンティブ」がある） */
@@ -143,6 +145,8 @@ export type ApprovalItem = {
   usage: string;
   amount: number;
   status: ApplyStatus;
+  /** 続きを読む位置（VoucherHistory の next と同じ） */
+  next?: number;
 };
 
 /** 金券をわたす: 相手ごとに、有効期限ごとの金額（lots と同じ並び） */

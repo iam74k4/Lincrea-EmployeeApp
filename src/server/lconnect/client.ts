@@ -16,7 +16,7 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
-import { LCONNECT_API_URL, LCONNECT_AUTH_URL, LCONNECT_CLIENT_ID, LCONNECT_IDP, LCONNECT_URL } from '../../core/config';
+import { LCONNECT_API_URL, LCONNECT_AUTH_URL, LCONNECT_CLIENT_ID, LCONNECT_IDP, LCONNECT_URL, SIGN_OUT_TIMEOUT_MS } from '../../core/config';
 import { NetworkError, serverFetch, textWithin } from '../http';
 import { hostOf, isMicrosoftSignInFrame, isMicrosoftSignInPage, withLoginHint } from '../microsoftSignIn';
 
@@ -253,7 +253,12 @@ export async function signedInOwner(): Promise<string | null> {
 /** この人のサインインを使う。端末に残っているのが別の人のものなら、取り消して消す（その人のまま読まない） */
 export async function bindAccount(owner: string): Promise<void> {
   await loadAccount();
-  if (account && account.owner !== owner) await signOut();
+  if (!account || account.owner === owner) return;
+  // 取り消すのは、前の人のトークンだけ。いま進めているサインイン（開いた画面の state と verifier）は、この人のものなので残す
+  // （サインインの締めくくりの頭でここを通る。消すと、正しく戻ってきたサインインが「できませんでした」で落ちる）
+  const started = pending;
+  await signOut();
+  pending = started;
 }
 
 /** いま使える ID トークン（切れていれば、更新用のトークンで替える） */
@@ -323,7 +328,7 @@ export async function signOut(): Promise<void> {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formOf({ token: a.refresh, client_id: LCONNECT_CLIENT_ID }),
       },
-      5_000,
+      SIGN_OUT_TIMEOUT_MS,
     );
   } catch {
     // 取り消せなくても、端末からは消した（トークンは Cognito の決まりの日数で切れる）

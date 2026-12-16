@@ -17,7 +17,7 @@ export function ApprovalScreen() {
   const [withApproved, setWithApproved] = useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const { busy, run, guard } = useWrite();
+  const { busy, get, guard } = useWrite();
   const state = useServerData(
     async (signal) => {
       const me = await loadTimsMe(session, today, { signal });
@@ -47,12 +47,8 @@ export function ApprovalScreen() {
     const picked = items.filter((it) => selected.has(applyKey(it)));
     if (picked.length === 0) return notify('一括承認', '申請を選択してください');
     if (!(await confirm('一括承認', `${picked.length}件の申請書を一括承認します。よろしいですか？`, '承認'))) return;
-    let result: { approved: number; unsentMails: number } | null = null;
-    const ok = await run('一括承認', async () => {
-      result = await bulkApprove(session, picked, state.data!.me);
-    });
-    if (!ok || !result) return;
-    const r: { approved: number; unsentMails: number } = result;
+    const r = await get('一括承認', () => bulkApprove(session, picked, state.data!.me));
+    if (!r) return;
     setSelected(new Set());
     await notify('一括承認', r.unsentMails > 0 ? `承認しました。ただし、${r.unsentMails}通のメールを送れませんでした。` : '承認しました');
     state.reload();

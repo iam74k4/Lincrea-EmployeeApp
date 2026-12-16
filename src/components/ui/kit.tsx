@@ -296,22 +296,33 @@ export function CardList<T>({
   );
 }
 
-/** 読み込み中・読めなかったときの中身。data があれば children(data) を出す。読み直しの失敗は、上に小さく知らせる */
-export function Loaded<T>({
-  data,
-  failure,
-  loading,
-  onRetry,
-  children,
-}: {
+export type LoadedProps<T> = {
   data: T | null;
   failure: LoadFailure | null;
   loading: boolean;
   onRetry: () => void;
   children: (data: T) => ReactNode;
-}) {
+};
+
+/**
+ * 読み込み中・読めなかったときの中身。data があれば children(data) を出す。読み直しの失敗は、上に小さく知らせる。
+ * signIn は、サインインのシートを閉じて読めなかったとき（failure.kind が 'signIn'）に出す文: 「いま使えません」ではなく、
+ * サインインが要ることと「サインイン」の押し手を出す（押すと読み直し、シートが開く）。会議室予約と金券が渡す
+ */
+export function Loaded<T>({ data, failure, loading, onRetry, children, signIn }: LoadedProps<T> & { signIn?: string }) {
   const c = useColors();
   if (data === null) {
+    if (failure?.kind === 'signIn' && signIn) {
+      return (
+        <View style={styles.signIn}>
+          <Text style={[styles.signInTitle, { color: c.text }]} accessibilityRole="header">
+            サインインが必要です
+          </Text>
+          <Text style={[styles.signInText, { color: c.textSecondary }]}>{signIn}</Text>
+          <Button title="サインイン" onPress={onRetry} />
+        </View>
+      );
+    }
     if (failure) return <UnavailableView kind={failure.kind === 'offline' ? 'offline' : 'server'} message={failure.message} onRetry={onRetry} />;
     return <ActivityIndicator style={styles.spinner} color={c.textSecondary} accessibilityLabel="読み込み中" />;
   }
@@ -604,6 +615,9 @@ const styles = StyleSheet.create({
   footerFloat: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   footerOnKeyboard: { paddingBottom: 10 },
   spinner: { marginTop: 48 },
+  signIn: { paddingHorizontal: 16, paddingVertical: 40, gap: 12 },
+  signInTitle: { fontSize: 20, fontWeight: '600', textAlign: 'center' },
+  signInText: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
   section: { gap: 6 },
   sectionTitle: { fontSize: 13, fontWeight: '600', marginLeft: 16 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginRight: 16 },

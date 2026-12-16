@@ -39,6 +39,14 @@ export function flagOf(value: unknown): boolean {
   return false;
 }
 
+/**
+ * 組織の木の行が、切り替えの前（0）か後（1）か（before_after）。空（null）の行は null: ページは SQL の条件
+ * （before_after = 0 と = 1 の 2 回）で読むので、空の行はどちらの木にも入らない。数として読めない字は、DB と同じく 0
+ */
+export function deptSideOf(value: unknown): number | null {
+  return value === null || value === undefined ? null : countOf(value);
+}
+
 /** 数の欄（数でなければ 0。count(*) が文字で返っても読む） */
 export function countOf(value: unknown): number {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;

@@ -226,7 +226,7 @@ export function applyProblem(draft: ApplyDraft, balance: number): string | null 
   return applyProblems(draft, balance)[0] ?? null;
 }
 
-/** 第１承認者を足せる人数（Web 版と同じ） */
+/** 第１承認の段に置ける人数（経路の第１承認者も数える。この人数になると、もう足せない） */
 export const MAX_FIRST_APPROVERS = 3;
 
 /** 承認者に選んでよいか（自分・もう入っている人は選ばない） */

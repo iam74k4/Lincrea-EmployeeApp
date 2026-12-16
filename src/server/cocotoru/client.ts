@@ -30,7 +30,7 @@
 // 社員の一覧（users/get_list）は、メールアドレスや IC カードの番号まで返すので呼ばない。
 // 自分の情報（users/get_me）は、ID と部門の ID のほかは持たない（メールアドレスは、サインインのあとに比べるだけ）。
 // ログに中身（予約・名前・クッキー）は出さない。
-import { COCOTORU_SSO_URL, COCOTORU_URL, MICROSOFT_LOGIN_URL } from '../../core/config';
+import { COCOTORU_SSO_URL, COCOTORU_URL, MICROSOFT_LOGIN_URL, SIGN_OUT_TIMEOUT_MS } from '../../core/config';
 import { pathOf, serverFetch, textWithin } from '../http';
 import { hostOf, isMicrosoftSignInFrame, isMicrosoftSignInPage, withLoginHint } from '../microsoftSignIn';
 
@@ -398,7 +398,7 @@ function forgetMe(): void {
 export async function logout(): Promise<boolean> {
   forgetMe();
   try {
-    await follow(`${COCOTORU_URL}/login/logout/`, {}, 5_000);
+    await follow(`${COCOTORU_URL}/login/logout/`, {}, SIGN_OUT_TIMEOUT_MS);
     await signInAgain();
     return false; // まだ入れた（印が消えていない）
   } catch (e) {
@@ -411,7 +411,7 @@ export async function logout(): Promise<boolean> {
     if (!(e instanceof SignInRequiredError)) return false;
   }
   try {
-    await follow(`${MICROSOFT_LOGIN_URL}/common/oauth2/v2.0/logout`, {}, 5_000);
+    await follow(`${MICROSOFT_LOGIN_URL}/common/oauth2/v2.0/logout`, {}, SIGN_OUT_TIMEOUT_MS);
   } catch {
     // Microsoft のログアウトは、できなくても止めない（サインインのあとに、本人かを確かめる）
   }

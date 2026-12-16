@@ -65,6 +65,7 @@ sequenceDiagram
 ## 書き込みの流れ
 
 登録・申請・取消などは `useWrite` でそろえる: 確かめる → 書く（ログインが切れていたら入り直して一度だけ）→ 知らせる。
+書いた結果を知らせに使うとき（メールを送れたか・何件できたか）は、`run` の代わりに結果を返す `get` を使う（失敗は同じように知らせて `undefined`）。
 
 ```mermaid
 sequenceDiagram
@@ -229,17 +230,19 @@ sequenceDiagram
     T->>E: rollBack
   else
     T->>E: commit
+    Src->>E: 知らせのメール（申請・承認など。書き込みが済んでから）
   end
-  Src->>E: 知らせのメール（申請・承認など）
 ```
 
 - 書く行は、表の定義にある列だけに絞って送る（ページの Db と同じ）。where のない更新・削除は投げる（全部の行を書き換えない）。
 - 1 つの操作は 1 つのトランザクションにまとめる（ページはまとめていない所がある）。
-- 知らせのメールの扱いは操作ごとに違う:
-  - 勤怠の各種申請（7 種類）とその承認・却下・取消: 承認依頼などのメールが送れなければ、書き込みを戻す（`apply/applySource.ts`）。
-  - 勤務表の承認・却下（1 か月ずつ）: メールが送れなければ、書き込みを戻す（`approval/approvalSource.ts` の `decideMonth`）。
-  - 勤務表の申請・一括承認: 書き込みは戻さず、「メールを送れませんでした」と知らせる（ページと同じ。`attendance/timsSource.ts`・`approval/approvalSource.ts`）。
+- 知らせのメールは、どの操作も、書き込みが済んでから（commit のあとで）送る。宛先と文はトランザクションの中で作り（宛先のメールアドレスが分からなければ、そこで止めて書き込みを戻す）、送るのはあとにする。
+  ページは commit の前に送る所があり、そこで commit が失敗すると、ない申請のメールが届く。アプリはそうしない。
+  - 送れなくても、書き込みは戻さない。取り先は投げずに「送れたか」を返し（`mailed`・`unsentMails`）、画面が「…しました。ただし、…メールを送れませんでした。」と知らせる。
+    送るところで投げない理由: 書き込みはもう戻せず、ログインの切れなどを投げると、入り直した画面が同じ書き込みをもう一度してしまう（`sendAfterCommit`。`apply/applySource.ts`）。
+  - 勤怠の各種申請（7 種類）とその承認・却下・取消（`apply/applySource.ts`）、勤務表の承認・却下・一括承認（`approval/approvalSource.ts`）、勤務表の申請（`attendance/timsSource.ts`）が、この形。
   - 健康診断: メールが送れなくても登録は済んだものとする（ページと同じ。`health/healthSource.ts`）。
+- 申請を 1 段承認する書き込み（承認の列・振休なら勤務表の直し）は、1 件ずつの承認と一括承認で同じ関数を使う（`approveStep`。`apply/applySource.ts`）。
 - 書く物（表・順・行・条件）とメールは [src/\_\_tests\_\_/timsWrites-test.ts](../src/__tests__/timsWrites-test.ts) のスナップショットで見張る。
 
 ### 給与・賞与明細と住民税の通知書
@@ -357,7 +360,7 @@ sequenceDiagram
 - 読む（GET）・書く（POST・PUT）は、401 なら一度だけ ID トークンを替えて送り直す（401 は API Gateway が手前で断ったもので、L-Connec+ はまだ何もしていない）。
 - L-Connec+ が断ったときは、Web 版と同じく返事の文を出す（日本語のときだけ）。
 - 書き込みの口と本文は Web 版と同じ（`POST /money-ticket/transfer`・`POST /money-ticket/apply`・`PUT /money-ticket/apply/<id>/judgment`。本文の組み立ては [src/server/lconnect/vouchers.ts](../src/server/lconnect/vouchers.ts) の `transferBodyOf`・`applyBodyOf`）。
-- 履歴と承認の一覧は、下まで送ると、いま出している件数を `offset` にして続きを読む（`useMoreItems`）。
+- 履歴と承認の一覧は、下まで送ると続きを読む（`useMoreItems`）。続きの位置（`offset`）は、出している行のいちばん先の、L-Connec+ の一覧での位置（行の `next`。アプリが出さない行も数える）。[features/vouchers.md](features/vouchers.md#一覧の続き)
 
 ### 領収書（S3）
 
@@ -369,7 +372,7 @@ sequenceDiagram
   participant R as server/lconnect/receipts.ts
   participant ID as Cognito ID プール
   participant S3 as S3（領収書の置き場）
-  S->>P: 写真を撮る・選ぶ（JPEG にして受け取る）
+  S->>P: 写真を撮る・選ぶ（JPEG にして受け取り、大きければ縮める）
   S->>R: putReceipt(バイト列)
   R->>ID: ID トークン → 一時的な AWS の鍵（メモリだけ。切れる前にもらい直す）
   R->>S3: PUT public/<英数字 16 字>.jpg（SigV4 の署名）
@@ -399,13 +402,14 @@ App Review と TestFlight の外部テストのために、EZCraft のアカウ�
 ```mermaid
 flowchart LR
   login["ログイン画面で<br/>DEMO_USERNAME / DEMO_PASSWORD"] --> session["session.demo = true<br/>（demo.active を覚える）"]
-  session --> apps["マイアプリ = DEMO_APPS"]
+  session --> apps["マイアプリ = DEMO_APPS<br/>（myAppsSource.ts が返す）"]
   apps --> src["各 *Source.ts"]
   src -->|"if (session.demo)"| demo["src/demo/ の見本<br/>（書き込みは見本だけを変える）"]
   src -.->|"呼ばない"| server["server/"]
 ```
 
 - デモのあいだは、ログイン・一覧・読み・書き・ログアウトのどれもサーバーに送らない。起動したときも、サーバーに確かめずにデモで始める。
+  マイアプリの一覧（`myApps/myAppsSource.ts`）とログアウト（`session/sessionSource.ts` の `endServerLogin`）も、ほかの機能と同じく、取り先がデモかどうかで分ける（画面は分けない）。
 - ログインが切れることはない（`reauthenticate` はすぐ `ok`）。明細のパスワードは聞かない。見た記録は書かない。
 - 金券の精算申請の領収書は、写真を聞かずに、描いた見本の領収書を足す（金額は金券使用額より少し多い額。S3 には送らない）。
 - 新しい画面を足したら、その `*Source.ts` もデモのときに見本を返すようにする。
@@ -470,7 +474,7 @@ flowchart TD
   ログインの前・ログアウトのときにすることと、クッキーが消えたときにすることを渡すだけで、クッキーは消さない。つなぐのは `app/_layout.tsx`
   （`session/` は、どの機能があるかを知らない）。ログアウトのあとは、各サービスのサインアウトとクッキーの消去が済むまで、次の人のログインと CoCoToru の読み込みを待たせる。
 - クッキーを消せなかったときは、`rooms.account` を残し、CoCoToru からのログアウトを確かめるまで、新しい人のために CoCoToru を読まない。
-- サーバー側の EZCraft のログインは、Web 版と同じ `GET /logout` で終わらせる（電波がなくても待たせない。5 秒まで）。
+- サーバー側の EZCraft のログインは、Web 版と同じ `GET /logout` で終わらせる（電波がなくても待たせない。5 秒まで。CoCoToru・Microsoft・L-Connec+ のサインアウトも同じ長さで、`core/config.ts` の `SIGN_OUT_TIMEOUT_MS`）。
 
 ## 端末の中だけで動くもの
 

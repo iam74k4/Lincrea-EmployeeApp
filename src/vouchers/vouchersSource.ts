@@ -73,7 +73,7 @@ import {
   sendTransfer,
 } from '../server/lconnect/vouchers';
 import { searchPeople, searchUnits, type UnitFound } from './peopleSearch';
-import { asksOnline, needsDateReason, needsSoloReason } from './voucherRules';
+import { asksOnline, judgmentProblem, needsDateReason, needsSoloReason, transferProblem } from './voucherRules';
 import { requestVouchersSignIn, settleVouchersSignIn, vouchersSignInSettled } from './vouchersSignIn';
 import type { LinkedAccount } from '../session/linkedAccounts';
 
@@ -119,7 +119,7 @@ export async function loadApprovals(session: Session, decided: boolean, options:
 }
 
 /**
- * 履歴の続き（offset はいま出している件数。Web 版と同じく、0 件が返ったら終わり）。
+ * 履歴の続き（offset は続きの位置。useMoreItems の nextOffset。0 件が返ったら終わり）。
  * 審査用のデモは、はじめの 1 回で全部を出している
  */
 export async function loadMoreHistory(session: Session, offset: number): Promise<VoucherHistory[]> {
@@ -269,6 +269,9 @@ export async function loadVoucherRanks(session: Session, ids: readonly string[])
 
 /** 金券をわたす（lots は入力の画面に出した並び。金額はこの並び） */
 export async function giveVouchers(session: Session, draft: TransferDraft, lots: readonly VoucherLot[]): Promise<void> {
+  // 画面が先に確かめて文を出すが、ここでもう一度確かめる（画面でない入口から呼ばれても、確かめを通らない受け渡しを送らない）
+  const problem = transferProblem(draft, lots);
+  if (problem) throw new Error(problem);
   if (session.demo) return demoGive(draft, lots);
   await signedIn(session, () => sendTransfer(draft, lots));
 }
@@ -282,6 +285,8 @@ export async function submitApply(session: Session, draft: ApplyDraft): Promise<
 
 /** 申請を判定する（承認・差し戻し） */
 export async function judgeApply(session: Session, id: string, judgment: Judgment, comment: string): Promise<void> {
+  const problem = judgmentProblem(judgment, comment);
+  if (problem) throw new Error(problem);
   if (session.demo) return demoJudge(id, judgment, comment);
   await signedIn(session, () => sendJudgment(id, judgment, comment));
 }

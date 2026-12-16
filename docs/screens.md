@@ -314,7 +314,7 @@ flowchart LR
 ### 空き状況（タブ）と会議室の 1 日（`/rooms/room`）
 
 - 上から: 拠点（2 つ以上のとき） → 日の切り替え（前・次の営業日、日付を押すと暦、「今日」） → 使い方の一言 → 時間割 → 下のバー。
-- 時間割は、会議室を列、時刻を行にした格子（`DayGrid.tsx`、寸法は `gridGeometry.ts`）。過去の時間は薄く、いまの時刻に赤い線。
+- 時間割は、会議室を列、時刻を行にした格子（`DayGrid.tsx`、寸法は `rooms/gridGeometry.ts`、指の扱いは `rooms/gridGesture.ts`）。過去の時間は薄く、いまの時刻に赤い線。
   - 空きを押す: 1 時間の枠（次の予約まで）を作る。長押しで枠を作って持ち上げる。
   - 枠を長押しして動かす: 縦は刻みごと、横は指の下の会議室の列へ（隣の列に 12pt 入ってから）。端に寄せると横に送る。
     持ち上げた枠は大きく影を付け、元の位置に点線の「元の位置」、上の名前の帯で移る先を光らせ、札に時刻と会議室を出す。
@@ -397,11 +397,11 @@ WebView（`SignInWebView`。開いてよい画面と枠は相手ごとに渡し�
 | --- | --- | --- |
 | `Screen` | `kit.tsx` | 縦に送る画面。下に引いて読み直し（`onRefresh` があるとき）。下に固定の押し手（`footer`。使えるときはガラス）。キーボードをよける |
 | `CardList` | `kit.tsx` | 長い一覧（1 枚のカードに並べる）。`header`・`title`・下まで送ったら続きを読む（`onEndReached`） |
-| `Loaded` | `kit.tsx` | 読み込み中・失敗・前の結果の上の知らせを、どの画面も同じに出す |
+| `Loaded` | `kit.tsx` | 読み込み中・失敗・前の結果の上の知らせを、どの画面も同じに出す。`signIn` の文を渡すと、サインインのシートを閉じて読めなかったときに「サインインが必要です」と押し手を出す（会議室予約・金券） |
 | `Section`・`Row`・`Field`・`TextArea`・`SwitchRow`・`Segmented`・`Badge`・`Button`・`Empty`・`Note` | `kit.tsx` | 設定アプリの形の組（灰色の見出し・白いカード・下の注）と、その中の行・入力・札・押し手 |
-| `Sheet`・`PickerRow`・`DateField`・`MultiDateField`・`TimeField`・`TimeRange`・`SelectField`・`SearchField` | `pickers.tsx` | 選ぶ・探すシートと、その入口の行 |
+| `Sheet`・`PickerRow`・`DateField`・`MultiDateField`・`TimeField`・`TimeRange`・`SelectField`・`SearchField` | `pickers.tsx`（入口。中身は `pickers/` に種類ごと） | 選ぶ・探すシートと、その入口の行 |
 | `SwipeToDelete`・`SwipeGroup` | `swipe.tsx` | 左へなぞって「削除」（半分より先で消す）、右へなぞって別の操作。開くのは 1 行だけ |
-| `TabBar` | `tabBar.tsx` | 浮いたガラスの下のタブ |
+| `TabBar`・`TabScreens` | `tabBar.tsx` | 浮いたガラスの下のタブと、タブの画面の入れ物（一度開いたタブは消さずに隠す。勤怠・会議室予約） |
 | `useServerData`・`useReloadOnFocus`・`useWithSession` | `useServerData.ts` | 読み込み（[data-flow.md](data-flow.md#読み込みの流れ)） |
 | `useWrite`・`confirm`・`choose`・`notify` | `useWrite.ts` | 書き込みと確かめ・知らせ（[data-flow.md](data-flow.md#書き込みの流れ)） |
 | `useUnsavedGuard` | `useUnsavedGuard.ts` | 書きかけで戻ろうとしたら確かめる |
@@ -431,6 +431,8 @@ WebView（`SignInWebView`。開いてよい画面と枠は相手ごとに渡し�
 - 押し手 → `confirm`（「いいえ」と操作の名前。消す操作は赤） → 書く → `notify`（「OK」だけ）で結果。終わるまで二度押しは効かない（`guard`）。
 - 確かめの題は操作の名前（「勤怠実績登録」「会議室予約」「金券精算申請」など）、文は「…します。よろしいですか？」「以下の内容で…しますか？」。
 - 入力の誤りは題を「入力項目エラー」にし、Web 版と同じ文を出す。金券の精算申請は誤りをまとめて「・」で並べる。
+  確かめる関数は機能のフォルダにあり（`timsRules.ts`・`applyRules.ts`・`roomRules.ts`・`voucherRules.ts`）、画面が先に呼んで文を出す。勤怠の日の登録・勤怠の申請・金券の受け渡しと判定は、取り先（`*Source.ts`）でも書く前に同じ確かめをする。
+- 知らせのメールを送る書き込み（勤怠の申請・承認など）は、書けたがメールを送れなかったときに「…しました。ただし、…メールを送れませんでした。」と出す（書き込みは戻さない。[data-flow.md](data-flow.md#書き込みとトランザクション)）。
 - 書けたか分からないときは「…読み直して、…確かめてください。」と出し、送り直さない。
 - 確かめを出さない書き込み: 会議室の予約のシート（下の知らせから「取り消す」「元に戻す」）、勤怠実績登録の「登録する」、勤怠の申請（承認者の確認のシートが確かめを兼ねる）、Walk の歩数の「保存」。勤務表の行を左になぞる「削除」は、できても知らせない。
 

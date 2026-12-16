@@ -9,7 +9,7 @@ import { useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { noteAttendanceDays } from '../../attendance/attendanceReminder';
-import { applyMonth, deleteDay, loadMonth, pasteDays, type PasteResult, type Viewer } from '../../attendance/timsSource';
+import { applyMonth, deleteDay, loadMonth, pasteDays, type Viewer } from '../../attendance/timsSource';
 import { loadTimsMe } from '../../employee/employeeSource';
 import { canCopyFrom, canPasteTo, dayRowText, hm, leaveAmount } from '../../attendance/timsRules';
 import { decideMonth, loadMonthApply } from '../../approval/approvalSource';
@@ -27,6 +27,7 @@ import { useSignedInSession } from '../../session/SessionContext';
 import { MonthBar } from './MonthBar';
 import { ApproverSheet } from './ApproverSheet';
 import { NewApplySheet } from './NewApplySheet';
+import { doneWithMail, MAIL_NOT_SENT_TO_APPROVER } from './mailNote';
 
 function toneColor(tone: DayTone, c: Colors): string {
   switch (tone) {
@@ -205,7 +206,7 @@ function MonthBody({
 }) {
   const c = useColors();
   const session = useSignedInSession();
-  const { busy, run, guard } = useWrite();
+  const { busy, run, get, guard } = useWrite();
   const [sheet, setSheet] = useState(false);
   const [comment, setComment] = useState('');
   const isSelf = data.person.empNo === me.empNo;
@@ -219,14 +220,10 @@ function MonthBody({
   const choosing = paste !== null || over !== null;
 
   const submit = async (first: { empNo: string; name: string }, second: { empNo: string; name: string } | null) => {
-    let result: { applyNo: number; mailed: boolean } | null = null;
-    const ok = await run('勤務表申請', async () => {
-      result = await applyMonth(session, data, first, second);
-    });
-    if (!ok || !result) return;
+    const r = await get('勤務表申請', () => applyMonth(session, data, first, second));
+    if (!r) return;
     setSheet(false);
-    const r: { applyNo: number; mailed: boolean } = result;
-    await notify('勤務表申請', r.mailed ? '申請しました。承認までお待ちください。' : '申請しました。ただし、承認者へのメールを送れませんでした。承認者に知らせてください。');
+    await notify('勤務表申請', r.mailed ? '申請しました。承認までお待ちください。' : `申請しました。${MAIL_NOT_SENT_TO_APPROVER}`);
     onChanged();
   };
 
@@ -237,9 +234,9 @@ function MonthBody({
       return;
     }
     if (!(await confirm('勤務表', reject ? '勤務表を却下します。よろしいですか？' : '勤務表を承認します。よろしいですか？', reject ? '却下' : '承認', reject))) return;
-    const ok = await run('勤務表', () => decideMonth(session, approving.applyNo, me, reject, comment));
-    if (!ok) return;
-    await notify('勤務表', reject ? '勤務表を却下しました' : '勤務表を承認しました');
+    const decided = await get('勤務表', () => decideMonth(session, approving.applyNo, me, reject, comment));
+    if (!decided) return;
+    await notify('勤務表', doneWithMail(reject ? '勤務表を却下しました' : '勤務表を承認しました', decided.mailed));
     router.back();
   };
 
@@ -507,7 +504,7 @@ function PasteBar({ paste, data, viewer, today, onCancel, onDone }: { paste: Pas
   const c = useColors();
   const session = useSignedInSession();
   const withSession = useWithSession();
-  const { busy, run, guard } = useWrite();
+  const { busy, get, guard } = useWrite();
   const count = paste.picked.length;
   const register = async () => {
     const from = paste.from;
@@ -516,11 +513,8 @@ function PasteBar({ paste, data, viewer, today, onCancel, onDone }: { paste: Pas
     const overwrite = data.days.filter((d) => d.registered && paste.picked.includes(d.date)).length;
     const note = overwrite > 0 ? `\n登録済みの${overwrite}件は上書きされます（備考は保持されます）。` : '';
     if (!(await confirm('一括コピー', `${shortDate(from)}の内容を${list}に登録します。${note}`, '登録する'))) return;
-    let results: PasteResult[] = [];
-    const ok = await run('一括コピー', async () => {
-      results = await pasteDays(session, data.person.empNo, from, paste.picked, today, viewer, (work) => withSession(work));
-    });
-    if (!ok) return;
+    const results = await get('一括コピー', () => pasteDays(session, data.person.empNo, from, paste.picked, today, viewer, (work) => withSession(work)));
+    if (!results) return;
     const failed = results.filter((r) => r.error);
     const done = results.length - failed.length;
     await notify(

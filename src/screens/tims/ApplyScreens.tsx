@@ -22,6 +22,7 @@ import { useSignedInSession } from '../../session/SessionContext';
 import { ApplyList, statusTone } from './ApplyList';
 import { ApproverSheet } from './ApproverSheet';
 import { sendBulk, shortDate } from './bulkApply';
+import { doneWithMail, MAIL_NOT_SENT_TO_APPROVER } from './mailNote';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 
 const timeText = (m: number) => (m ? hhmm(m) : '');
@@ -103,7 +104,7 @@ export function NewApplyScreen({ form, date }: { form: ApplyForm; date?: string 
 function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string[]; form: ApplyForm; date: string }) {
   const session = useSignedInSession();
   const withSession = useWithSession();
-  const { busy, run } = useWrite();
+  const { busy, run, get } = useWrite();
   const [initial] = useState<ApplyDraft>({ form, kind: kinds[0] ?? '', from: date, to: date, transferDate: '', tmFrom: 0, tmTo: 0, reason: '', remarks: '' });
   const [d, setD] = useState<ApplyDraft>(initial);
   // 飛び飛びの日（有給の日単位だけ）。選んだ日ごとに 1 件の申請を出す（submitApplies）
@@ -199,15 +200,13 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
         if (done) leave();
         return;
       }
-      const ok = await run(formLabel(form), async () => {
-        await submitApply(session, me, d, first, second);
-      });
-      if (!ok) return;
+      const sent = await get(formLabel(form), () => submitApply(session, me, d, first, second));
+      if (!sent) return;
       setSheet(false);
-      await notify('申請しました', '承認までお待ちください');
+      await notify('申請しました', sent.mailed ? '承認までお待ちください' : MAIL_NOT_SENT_TO_APPROVER);
       leave();
     },
-    [run, form, session, me, d, leave, multi, days],
+    [run, get, form, session, me, d, leave, multi, days],
   );
 
   // 日の欄の名前。終わりの日がある申請は「開始日」「終了日」と対にする（時刻の「開始」「終了」と同じ言い方）
@@ -337,7 +336,7 @@ export function ApplyDetailScreen({ applyNo }: { applyNo: number }) {
 
 function ApplyDetail({ me, detail }: { me: TimsPerson; detail: NonNullable<Awaited<ReturnType<typeof loadApply>>> }) {
   const session = useSignedInSession();
-  const { busy, run, guard } = useWrite();
+  const { busy, get, guard } = useWrite();
   const [comment, setComment] = useState('');
   const a = detail.apply;
   const { approve, reject, cancel } = detail.actions;
@@ -352,9 +351,10 @@ function ApplyDetail({ me, detail }: { me: TimsPerson; detail: NonNullable<Await
     const message = kind === '取消' ? '申請を取消します。よろしいですか？\n取り消した申請は元に戻せません' : `申請を${kind}します。よろしいですか？`;
     if (!(await confirm(`${a.kind}申請`, message, kind, kind !== '承認'))) return;
     const work = kind === '承認' ? approveApply : kind === '却下' ? rejectApply : cancelApply;
-    const ok = await run(`${a.kind}申請`, () => work(session, a.applyNo, me, comment));
-    if (!ok) return;
-    await notify(`${a.kind}申請`, kind === '取消' ? '申請を取り消しました' : kind === '却下' ? '申請を却下しました' : '承認しました');
+    const decided = await get(`${a.kind}申請`, () => work(session, a.applyNo, me, comment));
+    if (!decided) return;
+    const done = kind === '取消' ? '申請を取り消しました' : kind === '却下' ? '申請を却下しました' : '承認しました';
+    await notify(`${a.kind}申請`, doneWithMail(done, decided.mailed));
     router.back();
   };
 
