@@ -1,5 +1,5 @@
 // まとめて残業申請（勤務表の「残業一括申請」で選んだ、要申請の日）。日ごとの時刻と、全部の日で同じ理由・備考・承認者で、1 日ずつ残業申請を出す。
-// 時刻は勤務表の記録から入れておき（所定に届いた時刻から退勤まで。overtimeSpan。数えられない日は空）、直せる。出す処理と確かめは、1 件ずつの残業申請と同じ（src/apply/applySource.ts の submitOverApplies）。
+// 時刻は勤務表の記録から入れておき（出勤から退勤まで。overtimeSpan。記録がそろわない日は空）、直せる。出す処理と確かめは、1 件ずつの残業申請と同じ（src/apply/applySource.ts の submitOverApplies）。
 import { useCallback, useState } from 'react';
 import { Keyboard } from 'react-native';
 
@@ -97,13 +97,14 @@ function OverApplyForm({ me, kind, initial }: { me: TimsPerson; kind: string; in
         <Row first label="申請者" value={me.name} />
       </Section>
       <Section title="残業時間" footer="勤務実績から算出した時刻です。必要に応じて修正してください（算出できない日付は空欄）。">
+        {/* 空の欄は、開始（勤務の始まり）を 9:00 から、終了を 18:30 から回し始める */}
         {days.map((d, i) => (
           <TimeRange
             key={d.date}
             first={i === 0}
             label={shortDate(d.date)}
-            from={{ label: `${shortDate(d.date)} 開始`, value: timeText(d.tmFrom), onChange: (t) => setDay(d.date, { tmFrom: t ? minutesOf(t) : null }), startAt: d.tmFrom ?? 17 * 60 + 30 }}
-            to={{ label: `${shortDate(d.date)} 終了`, value: timeText(d.tmTo), onChange: (t) => setDay(d.date, { tmTo: t ? minutesOf(t) : null }), startAt: d.tmTo ?? (d.tmFrom ?? 17 * 60 + 30) + 60 }}
+            from={{ label: `${shortDate(d.date)} 開始`, value: timeText(d.tmFrom), onChange: (t) => setDay(d.date, { tmFrom: t ? minutesOf(t) : null }), startAt: 9 * 60 }}
+            to={{ label: `${shortDate(d.date)} 終了`, value: timeText(d.tmTo), onChange: (t) => setDay(d.date, { tmTo: t ? minutesOf(t) : null }), startAt: 18 * 60 + 30 }}
           />
         ))}
       </Section>
