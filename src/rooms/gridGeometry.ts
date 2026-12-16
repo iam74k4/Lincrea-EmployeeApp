@@ -1,5 +1,5 @@
 // 時間割（DayGrid）の寸法と、位置と時刻の行き来の計算。描く部品から切り離して、テストで確かめる。
-import type { RoomRules } from '../../models/rooms';
+import type { RoomRules } from '../models/rooms';
 
 /** 1 時間の高さ */
 export const HOUR = 56;

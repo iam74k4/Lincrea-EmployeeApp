@@ -18,7 +18,7 @@
 
 | | |
 | --- | --- |
-| ファイル | `src/screens/rooms/AvailabilityScreen.tsx`（ルート `src/app/(app)/rooms/index.tsx`。下のタブは `RoomsTabs.tsx`、時間割の操作は `DayActions.tsx`・`DayGrid.tsx`・`QuickBook.tsx`・`RoomPick.tsx`・`ReservationSheet.tsx`、日の帯は `roomParts.tsx`） |
+| ファイル | `src/screens/rooms/AvailabilityScreen.tsx`（ルート `src/app/(app)/rooms/index.tsx`。下のタブは `RoomsTabs.tsx`、会議室の 1 日と同じ骨組み（日・読み込み・上の部分と時間割の並び）は `DayBoard.tsx`、時間割の操作は `DayActions.tsx`・`DayGrid.tsx`・`QuickBook.tsx`・`RoomPick.tsx`・`ReservationSheet.tsx`、日の帯は `roomParts.tsx`） |
 | 開き方 | マイアプリの「会議室予約」（「CoCoToru」の見出しの下）を押す。パラメーター `tab`（`free` 空き状況・`mine` 予約一覧。ないとき・知らない値は空き状況） |
 | 出し方 | 押し出し（push）＋下のタブ「空き状況」「予約一覧」。見出しはタブの名前。開いたタブは隠して残す。このタブでは、戻る操作は画面の左の端からだけ（時間割の枠を右の会議室へ動かす指を取られないように） |
 | 読むもの | `loadRoomsBase`（拠点・会議室〔説明・種別・権限〕・予約の決まり。CoCoToru の分は 10 分覚える）、`loadSiteDay`（選んだ拠点の、その日の予約） |
@@ -247,7 +247,7 @@
 
 | | |
 | --- | --- |
-| ファイル | `src/screens/rooms/RoomDayScreen.tsx`（ルート `src/app/(app)/rooms/room.tsx`。時間割の操作は空き状況と同じ `DayActions.tsx`・`DayGrid.tsx`） |
+| ファイル | `src/screens/rooms/RoomDayScreen.tsx`（ルート `src/app/(app)/rooms/room.tsx`。骨組みと時間割の操作は空き状況と同じ `DayBoard.tsx`・`DayActions.tsx`・`DayGrid.tsx`） |
 | 開き方 | 空き状況の会議室の名前、予約一覧の詳細のシートの「時間割を見る」と「変更」。パラメーター `roomId`（会議室）、`date`（`YYYY-MM-DD`。なくてもよい）、`change`（開いたら時間割の上で変え始める予約。予約一覧の「変更」から） |
 | 出し方 | 押し出し（push）。見出しは「{拠点} {会議室}」（例「品川 会議室-6」。読めるまでは「会議室」）。戻る操作は画面の左の端からだけ |
 | 読むもの | `loadRoomsBase`、`loadRoomDay`（その会議室の、その日の予約） |

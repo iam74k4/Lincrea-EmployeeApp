@@ -7,7 +7,8 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { APPLY_FORMS, hm, type ApplyForm } from '../../apply/applyRules';
 import { Badge, Row, Section } from '../../components/ui/kit';
-import { dateLabel, Sheet } from '../../components/ui/pickers';
+import { Sheet } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useColors } from '../../core/theme';
 
 /** 申請の画面を開く（date があれば、その日を入れておく） */

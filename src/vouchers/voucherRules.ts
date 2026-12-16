@@ -1,7 +1,6 @@
 // 金券（L-Connec+）の決まり: 種別の名前と増減・状態の色・金額の書式・入力の確かめ。
 // 入力の確かめの文は、L-Connec+ の Web 版と同じもの（Web 版の JS から写した）。Web 版で確かめていない決まりは、そう書く。
-import { isNationalHoliday } from '../attendance/attendanceSchedule';
-import { addDays, dateOf, slash } from '../core/calendar';
+import { addDays, dateOf, isNationalHoliday, slash } from '../core/calendar';
 import type { ApplyCategory, ApplyDraft, ApplyStatus, Approver, HistoryKind, PeopleRange, TransferDraft, VoucherLot, VoucherPerson, VoucherRank } from '../models/vouchers';
 
 /** 利用区分（Web 版の選択肢。申請種別ごと） */
@@ -73,7 +72,7 @@ export function expiresSoon(lot: VoucherLot, today: string): boolean {
 /** 土日祝日か（使用日が土日祝日なら、理由を書く） */
 export function isOffDay(day: string): boolean {
   const d = dateOf(day);
-  return d.getDay() === 0 || d.getDay() === 6 || isNationalHoliday(d);
+  return d.getDay() === 0 || d.getDay() === 6 || isNationalHoliday(day);
 }
 
 /** 入力の金額（数字だけ拾う。空・数でなければ null） */
@@ -227,7 +226,7 @@ export function applyProblem(draft: ApplyDraft, balance: number): string | null 
   return applyProblems(draft, balance)[0] ?? null;
 }
 
-/** 第１承認者を足せる人数（Web 版と同じ） */
+/** 第１承認の段に置ける人数（経路の第１承認者も数える。この人数になると、もう足せない） */
 export const MAX_FIRST_APPROVERS = 3;
 
 /** 承認者に選んでよいか（自分・もう入っている人は選ばない） */

@@ -1,8 +1,8 @@
 diff --git a/node_modules/react-native-screens/ios/RNSScreenStack.mm b/node_modules/react-native-screens/ios/RNSScreenStack.mm
-index 5da1196..f0212ba 100644
+index 1f5bdf5..2ab1a55 100644
 --- a/node_modules/react-native-screens/ios/RNSScreenStack.mm
 +++ b/node_modules/react-native-screens/ios/RNSScreenStack.mm
-@@ -750,9 +750,10 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -764,9 +764,10 @@ RNS_IGNORE_SUPER_CALL_END
        [_controller setViewControllers:newControllers animated:NO];
        [_controller pushViewController:top animated:YES];
      } else {

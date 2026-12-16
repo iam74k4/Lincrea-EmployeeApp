@@ -2,16 +2,18 @@
 // 板は GlassSurface（iOS 26 は Liquid Glass、ほかはカードの色の板）。選んだタブは、薄い差し色の粒で囲み、押すとばねで動く。
 // 板を横になぞると、粒が指の下に来てついて動き、速さに合わせて少し横に伸びる（ぐにゅっと）。離すと近いタブに吸い付いて、そのタブを開く。
 // キーボードが出ているあいだは隠す（Android ではキーボードの上に押し上げられて、入力欄に重なる）。
-// タブの中の画面は、BottomBarSpace（src/components/ui/kit.tsx）に useTabBarSpace() を渡して、一覧の下をあける。
+// タブの画面を並べる入れ物は TabScreens: 一度開いたタブは消さずに隠し、一覧の下を板の分あける（BottomBarSpace。src/components/ui/kit.tsx）。
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassSurface } from '../GlassButton';
 import { useColors } from '../../core/theme';
 import { Icon, type IconName } from '../../platform/icons';
+import { BottomBarSpace } from './kit';
 import { useKeyboardShown } from './useKeyboard';
+import { ScreenVisible } from './useServerData';
 
 /** 板の高さ・左右の余白・中の余白 */
 const HEIGHT = 62;
@@ -31,6 +33,59 @@ function useBarBottom(): number {
 /** タブが画面の下を覆う高さ（一覧の下をあける高さ。板と、その上の少しの間） */
 export function useTabBarSpace(): number {
   return useBarBottom() + HEIGHT + 8;
+}
+
+/**
+ * タブの板の上では、なぞって前の画面に戻らない（板をなぞってタブを切り替える。iOS 26 は画面のどこを右へなぞっても戻る）。
+ * タブを持つ画面の Stack.Screen の gestureResponseDistance に渡す（端からの戻るは、そのまま）
+ */
+export function useTabBarBackDistance(): { bottom: number } {
+  const space = useTabBarSpace();
+  return { bottom: useWindowDimensions().height - space };
+}
+
+/**
+ * タブの画面と、下の板。一度開いたタブは消さずに隠す（戻ったときに、スクロールや入力がそのまま）。
+ * 隠すときは大きさを保ったまま透明にする（display: none だと、Android でスクロールが先頭に戻る）。
+ * 隠れているタブは読み直さず、見えたときに読み直す（ScreenVisible）。どのタブを開いているかは、呼ぶ側が持つ
+ */
+export function TabScreens<K extends string>({
+  items,
+  value,
+  onChange,
+  screens,
+}: {
+  items: readonly TabItem<K>[];
+  value: K;
+  onChange: (key: K) => void;
+  screens: Record<K, () => ReactNode>;
+}) {
+  const [opened, setOpened] = useState<readonly K[]>([value]);
+  if (!opened.includes(value)) setOpened([...opened, value]);
+  const barSpace = useTabBarSpace();
+  return (
+    <BottomBarSpace.Provider value={barSpace}>
+      <View style={styles.screens}>
+        {items
+          .filter((t) => opened.includes(t.key))
+          .map(({ key }) => {
+            const visible = key === value;
+            return (
+              <View
+                key={key}
+                style={[StyleSheet.absoluteFill, !visible && styles.hiddenScreen]}
+                pointerEvents={visible ? 'auto' : 'none'}
+                accessibilityElementsHidden={!visible}
+                importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+              >
+                <ScreenVisible.Provider value={visible}>{screens[key]()}</ScreenVisible.Provider>
+              </View>
+            );
+          })}
+        <TabBar items={items} value={value} onChange={onChange} />
+      </View>
+    </BottomBarSpace.Provider>
+  );
 }
 
 /**
@@ -218,6 +273,8 @@ export function TabBar<K extends string>({ items, value, onChange }: { items: re
 }
 
 const styles = StyleSheet.create({
+  screens: { flex: 1 },
+  hiddenScreen: { opacity: 0 },
   wrap: { position: 'absolute', left: SIDE, right: SIDE, alignItems: 'center' },
   bar: { width: '100%', maxWidth: 520, height: HEIGHT, borderRadius: HEIGHT / 2 },
   row: { flex: 1, flexDirection: 'row', paddingHorizontal: INSET },

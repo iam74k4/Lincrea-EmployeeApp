@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { describeError, SessionExpiredError } from '../../server/http';
-import { useWithSession } from './useServerData';
+import { noteWrite, useWithSession } from './useServerData';
 
 /** はい・いいえを聞く。はいなら true */
 export function confirm(title: string, message: string | undefined, yes = 'はい', destructive = false): Promise<boolean> {
@@ -39,24 +39,33 @@ export function useWrite() {
   const withSession = useWithSession();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  /** work を書く。できたら true。失敗は title の題で知らせて false */
-  const run = useCallback(
-    async (title: string, work: () => Promise<void>): Promise<boolean> => {
-      if (running.current) return false;
+  /**
+   * work を書いて、その結果を返す（書いたあとの知らせに、結果を使うとき。メールを送れたか・何件できたか など）。
+   * 失敗は title の題で知らせて undefined。ほかの書き込みの途中なら、何もせずに undefined
+   */
+  const get = useCallback(
+    async <T>(title: string, work: () => Promise<T>): Promise<T | undefined> => {
+      if (running.current) return undefined;
       running.current = true;
       setBusy(true);
       try {
-        await withSession(work);
-        return true;
+        return await withSession(work);
       } catch (e) {
         if (!(e instanceof SessionExpiredError)) await notify(title, describeError(e));
-        return false;
+        return undefined;
       } finally {
+        // 書けたときも、失敗したときも（途中まで書けている・書けたか分からないことがある）、戻った画面が読み直すようにする
+        noteWrite();
         running.current = false;
         setBusy(false);
       }
     },
     [withSession],
+  );
+  /** work を書く。できたら true。失敗は title の題で知らせて false */
+  const run = useCallback(
+    async (title: string, work: () => Promise<void>): Promise<boolean> => (await get(title, async () => (await work(), true))) === true,
+    [get],
   );
   const flowing = useRef(false);
   /**
@@ -76,5 +85,5 @@ export function useWrite() {
       },
     [],
   );
-  return { busy, run, guard };
+  return { busy, run, get, guard };
 }

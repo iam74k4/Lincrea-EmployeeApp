@@ -1,5 +1,5 @@
 // EZCraft の内部の口（/procedure/BigData/...）に送る中身を、ページの JS（CryptoJS と zlib）と同じ形にする（iPhone の ../../ios と同じ3つの関数）。
-// 包み方の全体（base64 にして 1 MiB ごとに切り、JSON の配列にする）は、src/api/ezcraft/session/pack.ts。ここは重い計算だけをする:
+// 包み方の全体（base64 にして 1 MiB ごとに切り、JSON の配列にする）は、src/server/ezcraft/session/pack.ts。ここは重い計算だけをする:
 //   - 合言葉: PBKDF2-HMAC-SHA256。ページは 25 万回まわす（JS では遅いので、端末で）
 //   - 圧縮: raw DEFLATE（zlib の頭なし。Node の deflateRawSync と同じ形）
 //   - 暗号: CryptoJS の AES.encrypt(文字, 合言葉) と同じ OpenSSL の形（8 バイトの塩、MD5 の EvpKDF で鍵と IV、AES-256-CBC・PKCS7、"Salted__" 付き）

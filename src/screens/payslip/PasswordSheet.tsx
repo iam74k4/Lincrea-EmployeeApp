@@ -18,25 +18,25 @@ import { Sheet } from '../../components/ui/pickers';
 import { failureOf, useWithSession } from '../../components/ui/useServerData';
 import { checkPassword, hasWideChar, payslipLockStamp, unlockPayslips } from '../../payslip/payslipSource';
 import { PASSWORD_KEYBOARD } from '../../platform/keyboard';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 
 /** ページの欄と同じ長さ */
 const MAX_LENGTH = 40;
 
 export function PasswordSheet({ visible, onClose, onUnlocked }: { visible: boolean; onClose: () => void; onUnlocked: () => void }) {
-  const { session } = useSession();
-  const username = session?.username ?? '';
+  const session = useSignedInSession();
+  const username = session.username;
   const withSession = useWithSession();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [bio, setBio] = useState<Biometry | null>(null);
   const tried = useRef(false);
 
-  const check = async (value: string) => withSession(() => checkPassword(session!, value));
+  const check = async (value: string) => withSession(() => checkPassword(session, value));
 
   /** stamp は確かめを始める前に取ったもの（確かめのあいだにログアウトしたら開けない） */
   const done = (stamp: number, value: string) => {
-    unlockPayslips(session!, stamp, value);
+    unlockPayslips(session, stamp, value);
     setPassword('');
     onUnlocked();
   };

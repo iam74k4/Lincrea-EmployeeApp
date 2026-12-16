@@ -1,0 +1,15 @@
+# GitHub Actions の部品は、タグでなくコミットで止めてある（タグは付け替えられる。署名の鍵のそばで動くので、中身を固定する）。
+# 止めたままだと古くなるので、新しい版が出たら Dependabot が月に 1 度、上げる PR を出す（PR のビルドは鍵を使わない）。
+# npm の依存は Expo の SDK が版を決めるので、ここでは上げない（npx expo install --fix で合わせる）。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/prepare-ios
+      - /.github/actions/prepare-android
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

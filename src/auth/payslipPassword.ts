@@ -64,7 +64,7 @@ export async function enablePayslipFaceId(username: string, password: string, ki
     await AsyncStorage.removeItem(DECLINED_KEY);
     return true;
   } catch (e) {
-    console.log(`[payslip] NG 保存できませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    if (__DEV__) console.log(`[payslip] NG 保存できませんでした: ${e instanceof Error ? e.message : String(e)}`);
     // iPhone は前のものを消してから入れるので、どこで失敗しても使えなくする。Android は、確かめの画面でやめると
     // 何も入れずに終わり、前の人のものが残っている。入れたのに誰のものかを書けなかったときだけ消す（src/auth/faceId.ts）
     if (saved || !saveAsksBiometrics()) await forgetPayslipPassword();

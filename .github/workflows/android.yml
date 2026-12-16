@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: ./.github/actions/prepare-android
       # 確かめるだけなので、いまの Android の端末の多くが使う arm64-v8a だけを作る（全部より速い）
       - name: 作れるかだけを確かめる（デバッグ用の鍵）
@@ -92,7 +92,7 @@ jobs:
       group: android-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # 古い実行のやり直し（Re-run）で、古いコードを、新しい versionCode の版として作らない（testflight.yml と同じ）
       - name: いまのブランチの先頭か確かめる
@@ -162,7 +162,7 @@ jobs:
       # リポジトリが Public のときは、成果物は GitHub にログインしただれでも落とせる（中身はこのリポジトリのコードから作れるもので、
       # 鍵は入っていない。署名があるだけ）。Google Play に入ったら要らないので、14 日で消す
       - name: .aab を残す
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-${{ steps.prepare.outputs.version-code }}-${{ github.sha }}
           path: android/app/build/outputs/bundle/release/app-release.aab
@@ -172,7 +172,7 @@ jobs:
       # 落ちたときの場所を、あとで読めるように（JavaScript のソースマップと、R8 で縮めたときの Java の名前の対応表）
       - name: ソースマップを残す
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-sourcemap-${{ steps.prepare.outputs.version-code }}-${{ github.sha }}
           path: |

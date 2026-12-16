@@ -47,13 +47,14 @@ import {
   startMonthApply,
   takeMonthApplyNo,
 } from '../server/ezcraft/tims/month';
-import { CanceledError, describeError, SessionExpiredError } from '../server/http';
+import { describeError, SessionExpiredError } from '../server/http';
 import { TIMS_ATTENDANCE, TIMS_DAY } from '../server/ezcraft/screens';
 import { inTransaction, type Writer } from '../server/ezcraft/session/write';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import * as demo from '../demo/demoAttendance';
 import { assignmentOn } from '../employee/assignment';
+import { findTimsMe, loadTimsMe, NotInTimsError } from '../employee/employeeSource';
 import type { Approver } from '../models/employee';
 import type { AttendanceMonth, DayRecord, LeaveBalance, MonthDayFill, MonthWork, TimsPerson, UsedProject, WorkApply } from '../models/attendance';
 import { requestMail } from '../apply/applyRules';
@@ -103,58 +104,9 @@ export type { Project, WorkContent };
 /** 勤務表を見る人（自分か、承認する上司） */
 export type Viewer = { empNo: string; empClass: string };
 
-/** 勤怠の社員の表に、ログインした人がいない */
-export class NotInTimsError extends Error {
-  constructor() {
-    super('勤怠の社員の情報が見つかりませんでした。管理者に問い合わせてください。');
-  }
-}
-
-/**
- * ログインした人を、ログインのあいだ日ごとに覚える（勤怠の画面は開くたび・戻るたびに読むので、2回目から待たない）。
- * セッションごとに持つので、ログアウトしてほかの人が入っても混ざらない
- */
-const meCache = new WeakMap<Session, Map<string, Promise<TimsPerson | null>>>();
-
-function cachedMe(session: Session, today: string): Promise<TimsPerson | null> {
-  let byDay = meCache.get(session);
-  if (!byDay) meCache.set(session, (byDay = new Map()));
-  let me = byDay.get(today);
-  if (!me) {
-    // 画面を閉じても読み終える（ほかの画面も同じ結果を待つので、取り消さない）
-    me = fetchTimsPerson(session.username, today, TIMS_ATTENDANCE);
-    byDay.set(today, me);
-    const days = byDay;
-    me.then(
-      (p) => (p ? undefined : days.delete(today)),
-      () => days.delete(today),
-    );
-  }
-  return me;
-}
-
-/** 画面を閉じたら待つのをやめる（読み取りは続ける） */
-function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return p;
-  if (signal.aborted) return Promise.reject(new CanceledError());
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(new CanceledError());
-    signal.addEventListener('abort', stop, { once: true });
-    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
-}
-
-/** 勤怠の社員を読む。自分なら覚えた物を使う */
+/** 勤怠の社員を読む。自分なら覚えた物を使う（src/employee/employeeSource.ts） */
 function personOf(session: Session, empNo: string, today: string, screen: Parameters<typeof fetchTimsPerson>[2], options: { signal?: AbortSignal }): Promise<TimsPerson | null> {
-  return empNo === session.username ? untilAborted(cachedMe(session, today), options.signal) : fetchTimsPerson(empNo, today, screen, options);
-}
-
-/** ログインした人（勤怠の社員） */
-export async function loadTimsMe(session: Session, today: string, options: { signal?: AbortSignal } = {}): Promise<TimsPerson> {
-  if (session.demo) return demo.DEMO_TIMS_PERSON;
-  const me = await untilAborted(cachedMe(session, today), options.signal);
-  if (!me) throw new NotInTimsError();
-  return me;
+  return empNo === session.username ? findTimsMe(session, today, options) : fetchTimsPerson(empNo, today, screen, options);
 }
 
 /** 勤務表の月（ページの getWorkCalender）。empNo が自分でなければ、承認する人として読む */
@@ -286,11 +238,21 @@ export async function loadDayRecord(session: Session, empNo: string, date: strin
 /** 別の日から写す（ページの btnCopy L10766-10898）。休暇はそのまま、備考は空、終わって 1 か月を過ぎたプロジェクトは写さない */
 export async function loadCopy(session: Session, empNo: string, from: string, target: string, current: DayDraft, options: { signal?: AbortSignal } = {}): Promise<DayDraft> {
   if (session.demo) return demo.demoCopy(from, current);
-  const [record, lines, ends] = await Promise.all([
-    fetchDayRecord(empNo, from, options),
-    fetchProjectLines(empNo, from, options),
-    fetchProjectEnds(addMonths(target, -1), addMonths(target, 1), options),
-  ]);
+  const [source, ends] = await Promise.all([fetchCopySource(empNo, from, options), fetchProjectEnds(addMonths(target, -1), addMonths(target, 1), options)]);
+  return copyOnto(current, source, ends, target);
+}
+
+/** 写す元の日の記録と工数（どの日へ写すときも同じ） */
+type CopySource = { record: Awaited<ReturnType<typeof fetchDayRecord>>; lines: Awaited<ReturnType<typeof fetchProjectLines>> };
+
+async function fetchCopySource(empNo: string, from: string, options: { signal?: AbortSignal } = {}): Promise<CopySource> {
+  const [record, lines] = await Promise.all([fetchDayRecord(empNo, from, options), fetchProjectLines(empNo, from, options)]);
+  return { record, lines };
+}
+
+/** 写す元を target の日の入力に重ねる。ends は、target の前後 1 か月にかかるプロジェクトの終わりの日 */
+function copyOnto(current: DayDraft, source: CopySource, ends: Awaited<ReturnType<typeof fetchProjectEnds>>, target: string): DayDraft {
+  const { record, lines } = source;
   const next: DayDraft = { ...current, start: 0, end: 0, breaks: packBreaks([]), lines: [], remarks: '' };
   if (record && record.end !== 0) {
     next.start = record.start;
@@ -337,9 +299,12 @@ export class DayRuleError extends Error {}
 
 /**
  * 日を登録する（ページの btnIns_onClick L10960-11093）。休暇1が全日の休暇・欠勤なら、出退勤・休憩・工数を空にして書く。
- * 確かめ（validateDay）と「休憩がありません」の確認は、画面が先にする
+ * 確かめ（validateDay）は画面が先にして文を出すが、ここでもう一度確かめる（画面でない入口から呼ばれても、確かめを通らない値を書かない）。
+ * 「休憩がありません」の確認は、画面がする
  */
 export async function saveDay(session: Session, form: DayForm, draft: DayDraft, now: Date = new Date()): Promise<void> {
+  const errors = validateDay(draft);
+  if (errors.length > 0) throw new DayRuleError(errors.join('\n'));
   if (session.demo) return demo.saveDemoDay(form, draft);
   const { person, date, workType, empClass } = form;
   const empNo = person.empNo;
@@ -444,7 +409,7 @@ export type PasteResult = { date: string; error: string | null };
 
 /**
  * from の日の出勤・退勤・休憩・工数を、dates の日へ写して登録する（勤務表で、いくつもの日を選んで写す）。
- * 1 日ずつ、その日を読み、別の日から写すのと同じに写し（loadCopy）、日の登録と同じ確かめ（validateDay）をしてから書く。
+ * 1 日ずつ、その日を読み、別の日から写すのと同じに写し（loadCopy と同じ copyOnto）、日の登録と同じ確かめ（validateDay）をしてから書く。
  * 書けなかった日は理由を残して次の日へ進む（書けた日は書いたまま）。ログアウトした（SessionExpiredError）ときだけ、そこで止める。
  * each は 1 日分の読み書きを包む（画面は withSession を渡す。ログインが切れたら入り直して、その日だけやり直す）
  */
@@ -458,12 +423,23 @@ export async function pasteDays(
   each: (work: () => Promise<void>) => Promise<void> = (work) => work(),
 ): Promise<PasteResult[]> {
   const results: PasteResult[] = [];
+  // 写す元の日は、どの日へ写すときも同じなので 1 回だけ読む（読めなかったら、次の日でもう一度読む）
+  let source: Promise<CopySource> | null = null;
+  const sourceOnce = () =>
+    (source ??= fetchCopySource(empNo, from).catch((e: unknown) => {
+      source = null;
+      throw e;
+    }));
   for (const date of dates) {
     try {
       await each(async () => {
-        const form = await loadDay(session, empNo, date, today, viewer);
+        // その日と、写す元・プロジェクトの終わりの日を並べて読む（見本は loadCopy が見本から写す）
+        const [form, parts] = await Promise.all([
+          loadDay(session, empNo, date, today, viewer),
+          session.demo ? null : Promise.all([sourceOnce(), fetchProjectEnds(addMonths(date, -1), addMonths(date, 1))]),
+        ]);
         if (form.readOnly) throw new DayRuleError(form.readOnlyReason);
-        const copied = await loadCopy(session, empNo, from, date, form.draft);
+        const copied = parts ? copyOnto(form.draft, parts[0], parts[1], date) : await loadCopy(session, empNo, from, date, form.draft);
         // 登録済みの日に上書きするときも、その日の備考は残す（コピーは備考を空にする）
         const draft: DayDraft = { ...copied, remarks: form.draft.remarks, breaks: packBreaks(copied.breaks), lines: copied.lines.filter((l) => l.projectNo || l.minutes) };
         const errors = validateDay(draft);
@@ -555,7 +531,7 @@ export async function applyMonth(session: Session, month: AttendanceMonth, first
   const empNo = person.empNo;
   const ym = month.month;
   if (!isMonthOpen(month.summary.status)) throw new DayRuleError(`既に ${month.summary.status.slice(0, 2)} されています`);
-  if (month.days.some((d) => d.label.includes('未登録'))) throw new DayRuleError('未登録の日があります');
+  if (month.days.some((d) => d.unregistered)) throw new DayRuleError('未登録の日があります');
   const screen = TIMS_ATTENDANCE;
   const stamp = nowStamp(now);
   const today = dashed(stamp.date);

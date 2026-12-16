@@ -11,15 +11,15 @@ import { useServerData } from '../../components/ui/useServerData';
 import { useWrite } from '../../components/ui/useWrite';
 import { useColors } from '../../core/theme';
 import type { Receipt } from '../../models/vouchers';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { loadApply, openReceiptFile } from '../../vouchers/vouchersSource';
 import { Pair, ReceiptImage, ReceiptPaper, VouchersLoaded } from './voucherParts';
 
 export function ReceiptScreen({ applyId, index }: { applyId: string; index: number }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   // 領収書は、切り替え画面に写さない
   usePrivacyScreen('vouchers-receipt');
-  const one = useServerData(async (signal) => ({ a: await loadApply(session!, applyId, { signal }) }), [session, applyId]);
+  const one = useServerData(async (signal) => ({ a: await loadApply(session, applyId, { signal }) }), [session, applyId]);
   const [at, setAt] = useState(index);
   const receipts = one.data?.a?.receipts ?? [];
   const count = receipts.length;
@@ -44,7 +44,7 @@ export function ReceiptScreen({ applyId, index }: { applyId: string; index: numb
 }
 
 function OneReceipt({ r }: { r: Receipt }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
   const { width } = useWindowDimensions();
   const { busy, run } = useWrite();
@@ -60,7 +60,7 @@ function OneReceipt({ r }: { r: Receipt }) {
     return (
       <View style={styles.center}>
         <Text style={[styles.caption, { color: c.textSecondary }]}>この領収書は PDF です。</Text>
-        <Button title="PDF を開く" busy={busy} onPress={() => void run('領収書', () => openReceiptFile(session!, r))} />
+        <Button title="PDF を開く" busy={busy} onPress={() => void run('領収書', () => openReceiptFile(session, r))} />
       </View>
     );
   }
@@ -68,7 +68,7 @@ function OneReceipt({ r }: { r: Receipt }) {
   return (
     <View style={styles.center}>
       <Pressable
-        onPress={() => void run('領収書', () => openReceiptFile(session!, r))}
+        onPress={() => void run('領収書', () => openReceiptFile(session, r))}
         disabled={busy}
         accessibilityRole="button"
         accessibilityLabel="領収書を拡大して見る"

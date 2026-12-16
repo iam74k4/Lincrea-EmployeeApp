@@ -3,13 +3,14 @@
 import { useCallback, useState } from 'react';
 
 import { Button, Field, Row, Screen, Section, TextArea } from '../../components/ui/kit';
-import { dateLabel, SearchField } from '../../components/ui/pickers';
+import { SearchField } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useServerData } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { useColors } from '../../core/theme';
 import type { TransferDraft, VoucherLot, VoucherPerson } from '../../models/vouchers';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { amountOf, recipientProblem, remainingAfter, transferProblem, transferTotal, yen } from '../../vouchers/voucherRules';
 import { giveVouchers, loadVoucherFormBase, searchVoucherPeople, type VoucherFormBase } from '../../vouchers/vouchersSource';
 import { foundPeople, PEOPLE_HINT, TextButton, VouchersLoaded, VouchersNote } from './voucherParts';
@@ -18,8 +19,8 @@ const TITLE = '金券をわたす';
 const INPUT_ERROR = '入力項目エラー';
 
 export function GiveScreen() {
-  const { session } = useSession();
-  const base = useServerData((signal) => loadVoucherFormBase(session!, { signal }), [session]);
+  const session = useSignedInSession();
+  const base = useServerData((signal) => loadVoucherFormBase(session, { signal }), [session]);
   if (base.data) return <GiveForm base={base.data} />;
   return (
     <Screen>
@@ -41,7 +42,7 @@ function draftOf(entries: readonly Entry[], message: string): TransferDraft {
 const shortDate = (day: string) => `${day.slice(0, 4)}/${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 
 function GiveForm({ base }: { base: VoucherFormBase }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
   const lots: readonly VoucherLot[] = base.lots;
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -55,7 +56,7 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
   // 選んである相手は、選ぶ欄に出さない（Web 版と同じ）
   const chosen = entries.map((e) => e.person.id).join(',');
   const search = useCallback(
-    async (text: string) => foundPeople(await searchVoucherPeople(session!, text, { exclude: chosen.split(',') }), base.me),
+    async (text: string) => foundPeople(await searchVoucherPeople(session, text, { exclude: chosen.split(',') }), base.me),
     [session, chosen, base.me],
   );
 
@@ -75,7 +76,7 @@ function GiveForm({ base }: { base: VoucherFormBase }) {
     if (problem) return notify(INPUT_ERROR, problem);
     const what = draft.recipients.map((r) => `${r.person.name}さん　${yen(r.amounts.reduce((a, n) => a + n, 0))}円`).join('\n');
     if (!(await confirm(TITLE, `以下の内容で金券をわたしますか？\n\n${what}\n\n合計 ${yen(total)}円`, 'わたす'))) return;
-    if (await run(TITLE, () => giveVouchers(session!, draft, lots))) {
+    if (await run(TITLE, () => giveVouchers(session, draft, lots))) {
       await notify(TITLE, '金券をわたしました。');
       leave();
     }

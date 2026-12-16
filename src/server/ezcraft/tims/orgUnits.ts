@@ -6,7 +6,7 @@ import type { VoucherUnit } from '../../../models/vouchers';
 import { TIMS_APPLY } from '../screens';
 import { getData } from '../session/client';
 import { sql } from '../session/sql';
-import { calendarDateOf, countOf, textOf } from '../values';
+import { calendarDateOf, countOf, deptSideOf, textOf } from '../values';
 import type { ReadOptions } from './common';
 
 /** 木の段 → 単位の種類（ほかの段は、まとめて選ぶ単位にしない） */
@@ -28,7 +28,7 @@ export async function fetchOrgUnits(date: string, options: ReadOptions = {}): Pr
   const side = switchDate !== null && date < switchDate ? 0 : 1;
   const tree = new Map<string, Node>();
   for (const r of depts.rows) {
-    if (countOf(r.before_after) !== side) continue;
+    if (deptSideOf(r.before_after) !== side) continue;
     const id = textOf(r.dept_id);
     if (id) tree.set(id, { id, parentId: textOf(r.parent_id), level: countOf(r.lvl), name: textOf(r.dept_nm) });
   }

@@ -3,7 +3,7 @@
 import { TIMS_APPLY } from '../screens';
 import { getData } from '../session/client';
 import { sql } from '../session/sql';
-import { calendarDateOf, countOf, textOf } from '../values';
+import { calendarDateOf, countOf, deptSideOf, textOf } from '../values';
 import type { ApproverPool, DeptNode } from '../../../models/employee';
 import type { ReadOptions } from './common';
 
@@ -22,8 +22,8 @@ export async function fetchApproverPool(options: ReadOptions = {}): Promise<Appr
   const node = (r: Record<string, unknown>): DeptNode => ({ id: textOf(r.dept_id), parentId: textOf(r.parent_id), level: countOf(r.lvl) });
   return {
     switchDate: calendarDateOf(sw.rows[0]?.switch_dt),
-    before: depts.rows.filter((r) => countOf(r.before_after) === 0).map(node),
-    after: depts.rows.filter((r) => countOf(r.before_after) === 1).map(node),
+    before: depts.rows.filter((r) => deptSideOf(r.before_after) === 0).map(node),
+    after: depts.rows.filter((r) => deptSideOf(r.before_after) === 1).map(node),
     employees: emps.rows.map((r) => ({
       empNo: textOf(r.emp_no),
       name: textOf(r.emp_nm),

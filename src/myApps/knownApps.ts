@@ -71,7 +71,7 @@ export const KNOWN_APPS: Record<string, KnownApp> = {
     order: 7,
     route: '/walk',
   },
-  // EZCraft のアプリではない（L-Connec+ の金券）。一覧には src/myApps/extraApps.ts が足す（いまは開発中のビルドだけ）
+  // EZCraft のアプリではない（L-Connec+ の金券）。一覧には src/myApps/extraApps.ts が足す（どのビルドでも出す）
   LConnecPlus: {
     name: '金券',
     subtitle: '所有金券・受け渡し・精算申請',

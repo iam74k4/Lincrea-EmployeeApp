@@ -16,7 +16,7 @@ import type { Reservation, Room } from '../../models/rooms';
 import { Icon } from '../../platform/icons';
 import { isPast, lengthText, nowOn, rangeText } from '../../rooms/roomRules';
 import { cancelReservation } from '../../rooms/roomsSource';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { cancelQuestion, shortDay } from './roomParts';
 
 const TITLE = '会議室予約';
@@ -101,7 +101,7 @@ function Detail({
   onRoomDay?: (r: Reservation) => void;
 }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const { height } = useWindowDimensions();
   const { busy, run, guard } = useWrite();
   const today = todayString();
@@ -115,7 +115,7 @@ function Detail({
 
   const cancel = async () => {
     if (!(await confirm(TITLE, cancelQuestion(r, place), '取消', true))) return;
-    if (await run(TITLE, () => cancelReservation(session!, r.id))) onCancelled(r);
+    if (await run(TITLE, () => cancelReservation(session, r.id))) onCancelled(r);
   };
 
   return (

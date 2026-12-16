@@ -1,7 +1,7 @@
 // Walk the Talk の決まり（週・期限・係数・いまいる所）。日付はページのコードに直に書いてあるもの（private/specs/itee-walk.md 2.3）。
 // 期限と週の判定は、端末の時間帯によらず日本の時刻で決める（今日は core/clock の todayString）。
 import type { WalkArrival, WalkBonus, WalkStep } from '../models/walk';
-import { addDays } from '../core/calendar';
+import { addDays, dateLabel } from '../core/calendar';
 import { japanInstant } from '../core/clock';
 
 export type WalkWeek = {
@@ -124,9 +124,7 @@ export function rankingClosed(now: Date, admin: boolean): boolean {
   return t >= japanInstant(2026, 12, 15).getTime() && t <= japanInstant(2026, 12, 25, 17, 30).getTime();
 }
 
-/** 'YYYY-MM-DD' → 'YYYY/M/D（曜）時点' */
+/** 'YYYY-MM-DD' → '2026/12/04(金) 時点'（ほかの画面の日付と同じ書き方） */
 export function updatedLabel(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  // ほかの画面の日付（2026/12/04(金)）と同じ書き方
-  return `${y}/${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}(${'日月火水木金土'.charAt(new Date(y, m - 1, d).getDay())}) 時点`;
+  return `${dateLabel(date)} 時点`;
 }

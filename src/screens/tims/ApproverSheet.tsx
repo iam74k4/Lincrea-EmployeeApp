@@ -14,7 +14,7 @@ import { notify } from '../../components/ui/useWrite';
 import { useColors } from '../../core/theme';
 import type { TimsPerson } from '../../models/attendance';
 import type { Approver } from '../../models/employee';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 
 type Props = {
   visible: boolean;
@@ -46,7 +46,7 @@ export function ApproverSheet(props: Props) {
 /** 開くたびに、承認ルートの初期値から始める */
 function ApproverForm({ applicant, viewer, date, forMonth, busy, onSubmit, onClose }: Props) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const withSession = useWithSession();
   const [first, setFirst] = useState<Approver | null>(() => defaultApprovers(applicant, date, forMonth).first);
   const [second, setSecond] = useState<Approver | null>(() => defaultApprovers(applicant, date, forMonth).second);
@@ -57,7 +57,7 @@ function ApproverForm({ applicant, viewer, date, forMonth, busy, onSubmit, onClo
   const search = useCallback(
     async (text: string): Promise<Found<Approver>[]> => {
       if (!candidates.current) {
-        const pending = withSession(() => loadApproverCandidates(session!, applicant, date, viewer));
+        const pending = withSession(() => loadApproverCandidates(session, applicant, date, viewer));
         candidates.current = pending;
         // 読めなかったら覚えない（次の検索で読み直す）
         pending.catch(() => {

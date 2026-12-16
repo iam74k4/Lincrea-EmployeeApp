@@ -24,7 +24,7 @@ import {
 import { companyHolidays, fetchFurikyu, fetchSpecials, fetchTimsPerson, nowStamp, sendTimsMail, TIMS_TABLES, timsUrl, type ReadOptions } from '../server/ezcraft/tims/common';
 import { grantCompDay, markCompDay, removeCompDay } from '../server/ezcraft/tims/day';
 import { TIMS_APPLY } from '../server/ezcraft/screens';
-import { inTransaction, type Writer } from '../server/ezcraft/session/write';
+import { inTransaction, WriteUnknownError, type Writer } from '../server/ezcraft/session/write';
 import type { Session } from '../auth/login';
 import { computeLeaveBalance, computeLeaveBalances, rebuildMonth } from '../attendance/timsSource';
 import { addDays, baseMinutes, compDayGrantOf, daysOfRange, holidayWorkKindOf, isAbsenceType, isOffDay, monthEnd, overMinutesOf, shiftMonth, workTypeOf } from '../attendance/timsRules';
@@ -51,7 +51,7 @@ import {
   type MailFacts,
 } from './applyRules';
 import { dashed, slash } from '../core/calendar';
-import { describeError, NetworkError, SessionExpiredError } from '../server/http';
+import { describeError, SessionExpiredError } from '../server/http';
 
 /** 申請を止める誤り（画面にそのまま出す文） */
 export class ApplyError extends Error {}
@@ -117,21 +117,39 @@ export async function loadWorkType(session: Session, person: TimsPerson, date: s
 
 // ---------------------------------------------------------------- 新規
 
-/** 申請の結果（承認者へのメールは書き込みと一緒に送る） */
-export type SubmitResult = { applyNo: number };
+/** 申請の結果。mailed: 承認者へのメールを送れたか（送れなくても申請は出ている。画面は、承認者に知らせるよう出す） */
+export type SubmitResult = { applyNo: number; mailed: boolean };
+
+/** 承認・却下・取消の結果。mailed: お知らせのメールを送れたか（送れなくても、書き込みは済んでいる） */
+export type DecideResult = { mailed: boolean };
+
+/**
+ * 書き込みが済んでから（commit のあと）、お知らせのメールを送る。送れたら true。送れなくても投げない:
+ * 書き込みはもう戻せず、ここでログインの切れなどを投げると、入り直した画面が同じ書き込みをもう一度してしまう。
+ * ページは commit の前に送る（commit が失敗すると、ない申請のメールが届く）。アプリは、一括承認・勤務表申請と同じく、あとで送る
+ */
+export async function sendAfterCommit(mail: Mail, screen: Parameters<typeof sendTimsMail>[1]): Promise<boolean> {
+  try {
+    await sendTimsMail({ cc: [], ...mail }, screen);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 申請する（ページの btnDone → processData → frmAuthorizer → saveApply.ins）。
- * 確かめ・申請の行・代休の付与の更新・承認依頼のメールを 1 つのトランザクションで行う
+ * 確かめ・申請の行・代休の付与の更新を 1 つのトランザクションで行い、承認依頼のメールは、その中で作って、済んでから送る
+ * （承認者のメールアドレスが分からなければ、ページと同じく申請を出さない）
  */
 export async function submitApply(session: Session, person: TimsPerson, draft: ApplyDraft, first: Approver, second: Approver | null, now: Date = new Date()): Promise<SubmitResult> {
   if (session.demo) {
     checkDraft(draft);
-    return demo.submitDemoApply(person, draft, first, second, now);
+    return { ...(await demo.submitDemoApply(person, draft, first, second, now)), mailed: true };
   }
   const stamp = nowStamp(now);
   const today = todayString(now);
-  return inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
+  const { applyNo, mail } = await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
     const read = { transId: w.transId };
     // 承認依頼の宛先と画面の URL は、確かめと並べて読んでおく
     const targetP = early(fetchTimsPerson(first.empNo, today, TIMS_APPLY, read));
@@ -162,9 +180,9 @@ export async function submitApply(session: Session, person: TimsPerson, draft: A
     if (!target?.email) throw new ApplyError('メール送信に失敗しました');
     const facts: MailFacts = { applyNo, kind: draft.kind, title, empName: person.name, applyDate: today, applyTime: stamp.time, remarks: draft.remarks, comment: '' };
     const mail = requestMail(facts, await applyUrl(draft.kind, `apply_no=${applyNo}&mode=approve&emp_no=${person.empNo}`, read));
-    await sendTimsMail({ to: [target.email], cc: [], ...mail }, TIMS_APPLY);
-    return { applyNo };
+    return { applyNo, mail: { to: [target.email], ...mail } };
   });
+  return { applyNo, mailed: await sendAfterCommit(mail, TIMS_APPLY) };
 }
 
 /** まとめて残業申請の 1 日分 */
@@ -172,9 +190,10 @@ export type OverDay = { date: string; tmFrom: number; tmTo: number };
 
 /**
  * まとめて出した申請の 1 日分の結果（error は出せなかった理由。出せた日は null）。
- * unsure は、つながりが切れて答えが分からなかった日（サーバーには届いて、申請できていることがある）
+ * unsure は、書き込みを確定する返事が分からなかった日（サーバーには届いて、申請できていることがある）。
+ * mailed は、出せた日の、承認者へのメールを送れたか
  */
-export type BulkResult = { date: string; error: string | null; unsure?: boolean };
+export type BulkResult = { date: string; error: string | null; unsure?: boolean; mailed?: boolean };
 
 /**
  * 1 日 1 件の申請をまとめて出す（まとめて残業申請・飛び飛びの日の有給）。drafts の順に submitApply を呼ぶ
@@ -195,12 +214,13 @@ export async function submitApplies(
   for (const draft of drafts) {
     if (results.some((r) => r.date === draft.from)) continue;
     try {
-      await submitApply(session, person, draft, first, second);
-      results.push({ date: draft.from, error: null });
+      const { mailed } = await submitApply(session, person, draft, first, second);
+      results.push({ date: draft.from, error: null, mailed });
     } catch (e) {
       if (e instanceof SessionExpiredError) throw e;
       const error = describeError(e);
-      results.push({ date: draft.from, error, unsure: error === new NetworkError().message });
+      // 書けたか分からないのは、commit の返事が分からなかったときだけ（その前の通信の失敗は、何も残らない）
+      results.push({ date: draft.from, error, unsure: e instanceof WriteUnknownError });
     }
   }
   return results;
@@ -486,42 +506,60 @@ export function mailAfter(
 }
 
 /** 承認する（ページの btnDone、mode approve）。振休が承認済になったら勤務表を直す */
-export async function approveApply(session: Session, applyNo: number, me: TimsPerson, comment: string, now: Date = new Date()): Promise<void> {
-  if (session.demo) return demo.decideDemoApply(applyNo, me, '承認', comment);
+export async function approveApply(session: Session, applyNo: number, me: TimsPerson, comment: string, now: Date = new Date()): Promise<DecideResult> {
+  if (session.demo) {
+    await demo.decideDemoApply(applyNo, me, '承認', comment);
+    return { mailed: true };
+  }
   const stamp = nowStamp(now);
-  await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
+  const mail = await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
     const read = { transId: w.transId };
     const a = await reloadOpen(applyNo, read);
-    const step = approveColumns(a, me, me.isAdmin, stamp, false);
-    await updateApply(w, applyNo, { ...step, comment });
-    if (step.status === '承認済' && a.kind === '振休') await applyFurikyu(w, a, 'approve', now);
-    const mail = await mailAfter(a, afterStep(a, step), comment, me, stamp, read);
-    await sendTimsMail({ cc: [], ...mail }, TIMS_APPLY);
+    const step = await approveStep(w, a, me, stamp, now, comment);
+    return mailAfter(a, afterStep(a, step), comment, me, stamp, read);
   });
+  return { mailed: await sendAfterCommit(mail, TIMS_APPLY) };
+}
+
+/**
+ * 申請を 1 段承認する書き込み（1 件ずつの承認と一括承認で同じ）: 承認の列を書き、振休が承認済になったら勤務表を直す。
+ * comment を渡したときだけコメントを書く（一括承認は、コメントを変えない）。書いた列（次の状態）を返す
+ */
+export async function approveStep(w: Writer, a: WorkApply, me: TimsPerson, stamp: { date: string; time: string }, now: Date, comment?: string) {
+  const step = approveColumns(a, me, me.isAdmin, stamp, false);
+  await updateApply(w, a.applyNo, comment === undefined ? step : { ...step, comment });
+  if (step.status === '承認済' && a.kind === '振休') await applyFurikyu(w, a, 'approve', now);
+  return step;
 }
 
 /** 却下する（ページの btnCancel、mode approve）。理由が要る。代休なら付与を戻す */
-export async function rejectApply(session: Session, applyNo: number, me: TimsPerson, comment: string, now: Date = new Date()): Promise<void> {
+export async function rejectApply(session: Session, applyNo: number, me: TimsPerson, comment: string, now: Date = new Date()): Promise<DecideResult> {
   if (!comment.trim()) throw new ApplyError('却下理由を記述してください');
-  if (session.demo) return demo.decideDemoApply(applyNo, me, '却下', comment);
+  if (session.demo) {
+    await demo.decideDemoApply(applyNo, me, '却下', comment);
+    return { mailed: true };
+  }
   const stamp = nowStamp(now);
-  await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
+  const mail = await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
     const read = { transId: w.transId };
     const a = await reloadOpen(applyNo, read);
     const step = approveColumns(a, me, me.isAdmin, stamp, true);
     await updateApply(w, applyNo, { ...step, comment });
     if (a.kind === '代休' && a.transferDate) await markCompDay(w, a.empNo, a.transferDate, false);
-    const mail = await mailAfter(a, afterStep(a, step), comment, me, stamp, read);
-    await sendTimsMail({ cc: [], ...mail }, TIMS_APPLY);
+    return mailAfter(a, afterStep(a, step), comment, me, stamp, read);
   });
+  return { mailed: await sendAfterCommit(mail, TIMS_APPLY) };
 }
 
 /** 取り消す（ページの btnCancel、mode search / sameapprove の canc・cancIncLS）。理由が要る */
-export async function cancelApply(session: Session, applyNo: number, me: TimsPerson, comment: string, now: Date = new Date()): Promise<void> {
+export async function cancelApply(session: Session, applyNo: number, me: TimsPerson, comment: string, now: Date = new Date()): Promise<DecideResult> {
   if (!comment.trim()) throw new ApplyError('取消理由を入力してください');
-  if (session.demo) return demo.decideDemoApply(applyNo, me, '取消', comment);
+  if (session.demo) {
+    await demo.decideDemoApply(applyNo, me, '取消', comment);
+    return { mailed: true };
+  }
   const stamp = nowStamp(now);
-  await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
+  const mail = await inTransaction(TIMS_APPLY, TIMS_TABLES.apply, async (w) => {
     const read = { transId: w.transId };
     const a = await fetchApply(applyNo, read);
     if (!a) throw new ApplyError('申請データが見つかりません');
@@ -561,9 +599,9 @@ export async function cancelApply(session: Session, applyNo: number, me: TimsPer
     // 代休は付与を戻す（却下のあとはもう戻してある）
     if (a.kind === '代休' && a.status !== '却下' && a.transferDate) await markCompDay(w, a.empNo, a.transferDate, false);
     if (a.kind === '振休' && a.status === '承認済') await applyFurikyu(w, a, 'cancel', now);
-    const mail = await mailAfter(a, { ...a, status: '取消' }, comment, me, stamp, read);
-    await sendTimsMail({ cc: [], ...mail }, TIMS_APPLY);
+    return mailAfter(a, { ...a, status: '取消' }, comment, me, stamp, read);
   });
+  return { mailed: await sendAfterCommit(mail, TIMS_APPLY) };
 }
 
 /**

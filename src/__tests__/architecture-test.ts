@@ -72,15 +72,29 @@ const files = walk(SRC);
 const imports: Import[] = files.flatMap((f) => {
   const sf = ts.createSourceFile(f, readFileSync(f, 'utf8'), ts.ScriptTarget.Latest, true);
   const found: Import[] = [];
+  const add = (spec: string, typeOnly: boolean) => found.push({ from: f, spec, target: spec.startsWith('.') ? resolveFile(f, spec) : null, typeOnly });
   for (const st of sf.statements) {
     if ((ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
-      const spec = st.moduleSpecifier.text;
-      const typeOnly = ts.isImportDeclaration(st) ? !!st.importClause?.isTypeOnly : st.isTypeOnly;
-      found.push({ from: f, spec, target: spec.startsWith('.') ? resolveFile(f, spec) : null, typeOnly });
+      add(st.moduleSpecifier.text, ts.isImportDeclaration(st) ? !!st.importClause?.isTypeOnly : st.isTypeOnly);
     }
   }
+  // require('…') と import('…') も import と同じに数える（決まりを、書き方を変えてすり抜けない）。
+  // 型の中の import('…')（typeof import('…') など）は、型だけの import として数える
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+      const callee = node.expression;
+      if (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')) add(node.arguments[0].text, false);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      add(node.argument.literal.text, true);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
   return found;
 });
+
+/** コードでないもの（画像など）の読み込みは、層の決まりの外 */
+const isCode = (spec: string) => !/\.(png|jpe?g|gif|svg|json|ttf|otf|html)$/.test(spec);
 
 const rel = (p: string) => relative(ROOT, p);
 const layerOf = (p: string) => relative(SRC, p).split('/')[0];
@@ -91,7 +105,7 @@ test('src/ のファイルは、どれも決まった層のフォルダの中に
 });
 
 test('import の先が、どれも見つかる', () => {
-  expect(imports.filter((i) => i.spec.startsWith('.') && !i.target).map((i) => `${rel(i.from)} -> ${i.spec}`)).toEqual([]);
+  expect(imports.filter((i) => i.spec.startsWith('.') && isCode(i.spec) && !i.target).map((i) => `${rel(i.from)} -> ${i.spec}`)).toEqual([]);
 });
 
 test('下の層から、上の層を使わない', () => {
@@ -107,8 +121,10 @@ const isProviderFile = (p: string) => {
   const r = relative(join(SRC, 'server'), p);
   return !r.startsWith('..') && r.includes('/');
 };
+/** 機能の「取り先」（機能のフォルダのすぐ下の *Source.ts） */
+const isSource = (p: string) => LAYERS[layerOf(p)] === 4 && /^[^/]+\/[^/]+Source\.ts$/.test(relative(SRC, p));
 /** 相手ごとのフォルダを直接使ってよいファイル: 外部 API そのもの・ログインの流れ・機能の「取り先」（*Source.ts） */
-const mayUseProvider = (p: string) => ['server', 'auth'].includes(layerOf(p)) || /Source\.tsx?$/.test(p);
+const mayUseProvider = (p: string) => ['server', 'auth'].includes(layerOf(p)) || isSource(p);
 
 test('外部 API の相手ごとのフォルダ（src/server/<相手>/）は、決まったところからしか使わない（画面・機能は *Source.ts を通す）', () => {
   const direct = imports
@@ -117,8 +133,44 @@ test('外部 API の相手ごとのフォルダ（src/server/<相手>/）は、�
   expect(direct).toEqual([]);
 });
 
-test('画面の側（app・screens・components）には、*Source.ts を置かない（取り先は機能のフォルダで決める）', () => {
+test('*Source.ts は、機能のフォルダのすぐ下にだけ置く（画面の側や、下の層・フォルダの奥に置いて、相手ごとのフォルダを使う口を増やさない）', () => {
+  expect(files.filter((f) => /Source\.tsx?$/.test(f) && !isSource(f)).map(rel)).toEqual([]);
   expect(files.filter((f) => UI.has(layerOf(f)) && /Source\.tsx?$/.test(f)).map(rel)).toEqual([]);
+});
+
+// 機能（層 4）どうしは同じ層なので、上の決まりでは向きを見ない。どの機能がどの機能を使うかは、ここに書いたものだけにする
+// （新しい組み合わせは、ここに足して決める。いつのまにか絡み合わないように）。
+//   - demo は、どの機能の取り先（*Source.ts）からも使う。demo は、見本を作るために機能の型と決まりを使う
+//   - session は、ログアウトの始末のために、控えを持つ機能を使う。会議室・金券の始末は app/_layout.tsx がつなぐ（session は名前を知らない）
+const FEATURE_USES: Record<string, readonly string[]> = {
+  myApps: ['demo'],
+  attendance: ['apply', 'demo', 'employee'],
+  apply: ['attendance', 'demo', 'employee'],
+  approval: ['apply', 'demo'],
+  employee: ['demo'],
+  health: ['demo'],
+  payslip: ['demo'],
+  walk: ['demo'],
+  qualifications: ['demo'],
+  rooms: ['demo', 'employee', 'session'],
+  vouchers: ['demo', 'employee', 'session'],
+  session: ['attendance', 'demo', 'myApps', 'payslip'],
+  demo: ['apply', 'attendance', 'rooms', 'vouchers', 'walk'],
+};
+
+test('機能（層 4）どうしの使い方は、決めた組み合わせだけ（型だけの import も数える）', () => {
+  const features = Object.keys(LAYERS).filter((name) => LAYERS[name] === 4);
+  expect(Object.keys(FEATURE_USES).sort()).toEqual([...features].sort());
+  const used = new Map<string, Set<string>>(features.map((name) => [name, new Set<string>()]));
+  for (const i of imports) {
+    if (!i.target || !i.target.startsWith(SRC)) continue;
+    const [from, to] = [layerOf(i.from), layerOf(i.target)];
+    if (LAYERS[from] === 4 && LAYERS[to] === 4 && from !== to) used.get(from)!.add(to);
+  }
+  // 書いていない組み合わせを使っていない。使わなくなった組み合わせも、ここから消す
+  expect(Object.fromEntries(features.map((name) => [name, [...used.get(name)!].sort()]))).toEqual(
+    Object.fromEntries(features.map((name) => [name, [...FEATURE_USES[name]].sort()])),
+  );
 });
 
 test('実行時に読み込み合う（循環する）ファイルがない（型だけの import は数えない）', () => {
@@ -144,10 +196,13 @@ test('実行時に読み込み合う（循環する）ファイルがない（�
   expect(cycles).toEqual([]);
 });
 
-test('表と列の名前は server/ の外に出さない（書く行の型 WriteRow を使わない・t_ で始まる表の名前を書かない）', () => {
+test('表と列の名前は server/ の外に出さない（書く行の型 WriteRow を使わない・t_ m_ TMS_ TM_ で始まる表の名前を書かない）', () => {
   const outside = files.filter((f) => layerOf(f) !== 'server');
   const rowType = imports.filter((i) => layerOf(i.from) !== 'server' && /\bWriteRow\b/.test(readFileSync(i.from, 'utf8'))).map((i) => rel(i.from));
-  const tableNames = outside.filter((f) => /['"`]t_[a-z][a-z0-9_]*['"`]/.test(readFileSync(f, 'utf8'))).map(rel);
+  // 表の名前だけの文字列と、SQL の中（from・join・into・update のあと）の表の名前
+  const TABLE = '(?:[tm]_[a-z][a-z0-9_]*|TMS?_[A-Za-z][A-Za-z0-9_]*)';
+  const named = new RegExp(`['"\`]${TABLE}['"\`]|\\b(?:from|join|into|update)\\s+${TABLE}\\b`);
+  const tableNames = outside.filter((f) => named.test(readFileSync(f, 'utf8'))).map(rel);
   expect([...new Set(rowType)]).toEqual([]);
   expect(tableNames).toEqual([]);
 });

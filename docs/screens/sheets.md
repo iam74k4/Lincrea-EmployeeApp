@@ -2,7 +2,7 @@
 
 > [画面設計](../screens.md) の続き。画面ごとの項目・操作・イベントを、2026-12-14 のコードから書いた。画像は審査用のデモ（見本データ）を Web で描いたもので、iPhone・Android の見た目（見出し・アイコン・シート）とは少し違う。コードと食い違うときはコードが正しい。
 
-どの画面からでも出る入り直し・サインインのシートと、入力の画面が使う選ぶシート（`src/components/ui/pickers.tsx`）をまとめる。
+どの画面からでも出る入り直し・サインインのシートと、入力の画面が使う選ぶシート（`src/components/ui/pickers.tsx`。入口で、中身は `src/components/ui/pickers/` に種類ごと: `sheet.tsx`・`date.tsx`・`select.tsx`・`search.tsx`・`time.tsx`・`wheel.tsx`）をまとめる。
 どれもルートがないので、見出しには「（シート）」と書いた。入り直し・サインインのシートはデモでは出ないので、画像はない。
 
 ## ログインし直す（シート）
@@ -38,7 +38,7 @@
 | 「ログイン」を押す・「開く」キー | `reloginWithPassword(いまの人, パスワード)` | できたら閉じ、待っていた読み込み・書き込みを 1 回だけやり直す。できなければパスワードを空にし、誤りの文（下の表） |
 | 「Face ID でログイン」を押す | `reloginWithBiometrics(いまの人)` | できたら同上。できなければ誤りの文。鍵がもう使えなければボタンを消す |
 | ×・下へ払う・Android の戻る | 入り直さずに閉じる | 待っていた読み込みは「ログインの有効期限が切れています。再度お試しいただくと、ログインし直せます。」で失敗する（多くの画面は「いま使えません」とその文と「読み直す」）。読み直すと、また入り直しを聞く |
-| 「ログアウト」を押す | 閉じて `signOut({ leaveRooms: true })` | ログイン画面へ。CoCoToru・L-Connec+ からも出る。覚えさせた明細のパスワードは消さない（ログインが切れて戻るのと同じ扱い） |
+| 「ログアウト」を押す | 閉じて `signOut({ leaveAccounts: true })` | ログイン画面へ。CoCoToru・L-Connec+ からも出る。覚えさせた明細のパスワードは消さない（ログインが切れて戻るのと同じ扱い） |
 | 閉じたあと | iPhone は閉じ終えた知らせ（`onDismiss`。来なければ 1.5 秒後）を待ってから、待っていた画面に答えを返す（閉じる途中で確かめを出すと iOS が捨てるため）。Android はすぐ返す | |
 | 入り直したのに、また切れていると言われた | もう聞かない | 「ログインし直しましたが、サーバーに受け付けられませんでした。しばらくしてから再度お試しください。」で失敗する |
 
@@ -60,7 +60,7 @@
 
 | | |
 | --- | --- |
-| ファイル | `src/screens/rooms/RoomsSignInSheet.tsx`。置き場は `RoomsSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/rooms/roomsSignIn.ts` |
+| ファイル | `src/screens/rooms/RoomsSignInSheet.tsx`。置き場は `RoomsSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/rooms/roomsSignIn.ts`（しくみは `src/core/sheetRequest.ts`）。枠・WebView・読み込み中の表示は、L-Connec+ と共通の `src/components/SignInSheet.tsx` |
 | 開き方 | 会議室予約の読み書きが「サインインが要る」で止まったとき（`roomsSource` が `requestRoomsSignIn` を呼ぶ）。SSO の印（30 日）で入り直せたときは出ない。同時の頼みは 1 枚にまとめる |
 | 出し方 | シート（全面）。中は WebView（Microsoft のサインインの画面）か、アプリのメールアドレスの欄 |
 | 読むもの | `suggestedRoomsUserId`（いまの人が前にサインインできたメールアドレス、なければ TiMS の社員の表の `email`）。`confirmRoomsSignIn`（CoCoToru の `users/get_me` で、入ったのがそのメールアドレスの人か） |
@@ -116,7 +116,7 @@
 
 | | |
 | --- | --- |
-| ファイル | `src/screens/vouchers/VouchersSignInSheet.tsx`。置き場は `VouchersSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/vouchers/vouchersSignIn.ts` |
+| ファイル | `src/screens/vouchers/VouchersSignInSheet.tsx`。置き場は `VouchersSignInHost`: `src/app/(app)/_layout.tsx` に 1 つ。頼みは `src/vouchers/vouchersSignIn.ts`（しくみは `src/core/sheetRequest.ts`）。枠・WebView・読み込み中の表示は、CoCoToru と共通の `src/components/SignInSheet.tsx` |
 | 開き方 | 金券の読み書きが「サインインが要る」で止まったとき（`vouchersSource` が `requestVouchersSignIn` を呼ぶ。更新用のトークンがない・使えなくなった）。人を探すシートの中からは出さない（下の「人を探す（シート）」） |
 | 出し方 | シート（全面）。中は WebView（Cognito からすぐ Microsoft のサインインの画面へ送られる） |
 | 読むもの | `expectedEmail`（TiMS の社員の表の自分の `email`。分からなければ空）。`finishVouchersSignIn` の中で L-Connec+ の `/users/me` と TiMS の `email` |

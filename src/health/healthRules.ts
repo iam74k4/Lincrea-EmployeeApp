@@ -70,7 +70,8 @@ export function mailDate(date: string): string {
 
 export type MailLine = { dept: string; person: string; course: CourseCode; date: string; agency: string };
 
-const HEAD = 'L-Health Care からのお知らせです。\n\n\n';
+// あいさつのあとは空行 1 つ（ページの本文の組み立て: 'お知らせです。' + '\n\n'）
+const HEAD = 'L-Health Care からのお知らせです。\n\n';
 const FOOT = '※当メールはシステムから自動的に送信されたメールです。\n  当メールに対する返信は行わないで下さい。\n';
 
 function block(title: string, line: MailLine, dateLabel: '健診予定日' | '健診日　　'): string {

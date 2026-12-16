@@ -10,15 +10,15 @@ import { failureOf, useServerData, useWithSession, type LoadFailure } from '../.
 import { useColors } from '../../core/theme';
 import type { QualificationFilters, QualificationHit, QualificationQuery } from '../../models/qualification';
 import { findQualifications, loadQualificationFilters } from '../../qualifications/qualificationsSource';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 
 const EMPTY: QualificationQuery = { year: '', season: '', exam: '', lastName: '', firstName: '' };
 const ALL: Option<string> = { value: '', label: 'すべて' };
 
 export function QualificationsScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
-  const filters = useServerData((signal) => loadQualificationFilters(session!, { signal }), [session]);
+  const filters = useServerData((signal) => loadQualificationFilters(session, { signal }), [session]);
   const withSession = useWithSession();
   const [hits, setHits] = useState<QualificationHit[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -33,7 +33,7 @@ export function QualificationsScreen() {
       setSearching(true);
       setFailure(null);
       try {
-        const found = await withSession(() => findQualifications(session!, query, { signal: controller.signal }));
+        const found = await withSession(() => findQualifications(session, query, { signal: controller.signal }));
         if (!controller.signal.aborted) setHits(found);
       } catch (e) {
         if (!controller.signal.aborted) setFailure(failureOf(e));

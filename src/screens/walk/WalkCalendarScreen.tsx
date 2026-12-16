@@ -8,7 +8,7 @@ import { Loaded, Row, Screen, Section } from '../../components/ui/kit';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
 import { useColors, type Colors } from '../../core/theme';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { comma, currentWalkWeek, daysOfWeek, progressOf, stepTotals, WALK_WEEKS } from '../../walk/walkRules';
 import { loadWalkCalendar } from '../../walk/walkSource';
 import { ProgressBar } from './ProgressBar';
@@ -26,11 +26,11 @@ export function weekdayColor(mondayFirstIndex: number, c: Colors): string {
 }
 
 export function WalkCalendarScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
   const today = todayString();
-  const data = useServerData((signal) => loadWalkCalendar(session!, today, { signal }), [session]);
-  useReloadOnFocus(data.reload);
+  const data = useServerData((signal) => loadWalkCalendar(session, today, { signal }), [session]);
+  useReloadOnFocus(data.reloadIfStale);
   const week = currentWalkWeek(today);
 
   return (

@@ -127,7 +127,7 @@ export function LoginScreen({ onLoggedIn, onForgotPassword, onLoginHelp }: Props
       } else {
         // 想定外の失敗。開発中は原因が分かるように中身も出す
         const detail = e instanceof Error ? e.message : String(e);
-        console.log(`[login] NG ${detail}`);
+        if (__DEV__) console.log(`[login] NG ${detail}`);
         setError(
           __DEV__
             ? `通信でつまずきました: ${detail}`

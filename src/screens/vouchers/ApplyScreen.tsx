@@ -5,20 +5,20 @@ import { Stack } from 'expo-router';
 import { Button, Empty, Screen } from '../../components/ui/kit';
 import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { canWriteVouchers, loadApply } from '../../vouchers/vouchersSource';
 import { AmountHead, ApplyBody, MyPart, openJudge, StatusBadge, VouchersLoaded, VouchersNote } from './voucherParts';
 
 export function ApplyScreen({ id }: { id: string }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   // 領収書を出すので、切り替え画面に写さない
   usePrivacyScreen('vouchers-apply');
   // 見つからなかったときも、読めたことにする（null のままだと、読み込み中と見分けがつかない）
-  const one = useServerData(async (signal) => ({ a: await loadApply(session!, id, { signal }) }), [session, id]);
+  const one = useServerData(async (signal) => ({ a: await loadApply(session, id, { signal }) }), [session, id]);
   // 判定から戻ったら、判定した内容で出し直す
-  useReloadOnFocus(one.reload);
+  useReloadOnFocus(one.reloadIfStale);
   const a = one.data?.a ?? null;
-  const canJudge = a !== null && a.myTurn && canWriteVouchers(session!);
+  const canJudge = a !== null && a.myTurn && canWriteVouchers(session);
   return (
     <Screen refreshing={one.refreshing} onRefresh={one.refresh} footer={canJudge ? <Button title="判定する" onPress={() => openJudge(a.id)} /> : undefined}>
       <Stack.Screen options={{ title: '申請の詳細' }} />

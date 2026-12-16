@@ -2,7 +2,8 @@
 // サインイン（Cognito の認可コード＋PKCE）・トークンの持ち方（更新用のトークンだけ、だれのものかと一緒にキーチェーンへ。本人と確かめてから）・
 // API の読み方（ID トークンを付ける。切れていたら一度だけ替える）と、返事をアプリの形にする所を確かめる。
 // 通信は試験用の置き換え（返事を順に返す）。中身は作り物。
-import { approvalsOf, applyOf, historyOf, lotsOf, meOf, transferOf } from '../server/lconnect/vouchers';
+import { approvalsOf, applyOf, historyOf, lotsOf, meOf, readPage, transferOf } from '../server/lconnect/vouchers';
+import { nextOffset } from '../components/ui/useMoreItems';
 
 /** status 0: 待ちきれない（TimeoutError）、-1: 通信が切れた（NetworkError）。bodyLost: 返事の頭のあと、本文の途中で切れた */
 type Reply = { status: number; body: string; bodyLost?: boolean };
@@ -48,6 +49,9 @@ jest.mock('expo-crypto', () => ({
   CryptoEncoding: { BASE64: 'base64' },
   getRandomBytes: (n: number) => new Uint8Array(n).fill(7),
   digestStringAsync: async () => 'ab+/cd==',
+  // 領収書の URL の署名（SHA-256）。試験の置き換えの中では、外の import を使えない（jest.mock は先に動く）
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  digest: async (_: string, data: Uint8Array) => Uint8Array.from(require('crypto').createHash('sha256').update(data).digest()).buffer,
 }));
 
 /** モジュールの中の控え（メモリ）を毎回まっさらにして読み込む */
@@ -188,6 +192,20 @@ describe('サインインとトークン', () => {
     await expect(client.getJson('/users/me')).rejects.toBeInstanceOf(client.LConnectSignInRequiredError);
   });
 
+  it('別の人のものを取り消しても、いま進めているサインイン（開いた画面の state）は消さない（戻ってきたら、そのままトークンに替えられる）', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'hanako', refresh: 'hanako-refresh' }));
+    const client = freshClient();
+    const url = await signInUrl(client);
+    reply(200, '');
+    await client.bindAccount('taro');
+    expect(kept()).toBeNull();
+    reply(200, tokens('id-1', 'taro-refresh'));
+    await client.finishSignIn('taro', url);
+    expect(mockCalls.map((c) => c.url.replace(/^.*\/oauth2\//, ''))).toEqual(['revoke', 'token']);
+    await client.keepSignIn();
+    expect(kept()).toEqual({ owner: 'taro', refresh: 'taro-refresh' });
+  });
+
   it('見つからない（404）は null', async () => {
     mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
     const client = freshClient();
@@ -228,8 +246,29 @@ describe('書き込み', () => {
     const client = await signedIn();
     reply(400, { statusCode: 400, message: '所有金券が不足しています。' });
     await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: '所有金券が不足しています。', status: 400 });
+    reply(403, { message: 'Forbidden' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: 'L-Connec+ で処理できませんでした。しばらくしてから再度お試しください。', status: 403 });
+    // サーバーの側の失敗でも、L-Connec+ の文があれば、それを見せる
+    reply(500, { message: '承認者が見つかりません。' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: '承認者が見つかりません。', status: 500 });
+  });
+
+  it('サーバーの側の失敗（5xx）で L-Connec+ の文がなければ、途中まで書けたかもしれないので「確かめられなかった」', async () => {
+    const client = await signedIn();
     reply(500, { message: 'Internal server error' });
-    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toMatchObject({ message: 'L-Connec+ で処理できませんでした。しばらくしてから再度お試しください。', status: 500 });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    mockReplies.push({ status: 502, body: '<html>Bad Gateway</html>' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+    mockReplies.push({ status: 503, body: '', bodyLost: true });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).rejects.toBeInstanceOf(client.LConnectUnsureError);
+  });
+
+  it('受け付けた返事（2xx）の本文が JSON でなくても、書けたことにする（失敗にすると、送り直して二重になる）', async () => {
+    const client = await signedIn();
+    mockReplies.push({ status: 200, body: 'OK' });
+    await expect(client.sendJson('POST', '/money-ticket/transfer', [])).resolves.toBeNull();
+    mockReplies.push({ status: 201, body: '<html></html>' });
+    await expect(client.sendJson('POST', '/money-ticket/apply', {})).resolves.toBeNull();
   });
 
   it('返事を待ちきれなかったら、送り直さずに「確かめられなかった」', async () => {
@@ -298,6 +337,32 @@ describe('領収書の置き場の鍵', () => {
     expect(mockCalls).toHaveLength(3);
   });
 
+  it('領収書を見る URL は、作ってしばらくは同じもの（端末が画像を覚えていれば取り直さない）。鍵を忘れたら作り直す', async () => {
+    mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
+    const receipts = freshReceipts();
+    jest.useFakeTimers({ now: new Date('2026-12-16T03:00:00Z') });
+    try {
+      reply(200, tokens('id-1'));
+      reply(200, { IdentityId: 'ap-northeast-1:abc' });
+      reply(200, credentials());
+      const first = await receipts.receiptUrl('abcdefgh12345678.jpg');
+      expect(first).toContain('/public/abcdefgh12345678.jpg?');
+      jest.setSystemTime(new Date('2026-12-16T03:09:00Z'));
+      expect(await receipts.receiptUrl('abcdefgh12345678.jpg')).toBe(first);
+      // 10 分を過ぎたら作り直す（署名の時刻が変わる）
+      jest.setSystemTime(new Date('2026-12-16T03:11:00Z'));
+      const second = await receipts.receiptUrl('abcdefgh12345678.jpg');
+      expect(second).not.toBe(first);
+      receipts.forgetAwsKeys();
+      reply(200, { IdentityId: 'ap-northeast-1:def' });
+      reply(200, credentials());
+      jest.setSystemTime(new Date('2026-12-16T03:12:00Z'));
+      expect(await receipts.receiptUrl('abcdefgh12345678.jpg')).not.toBe(second);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('もらっている途中で忘れたら（サインインし直した・ログアウトした）、その鍵は覚えない', async () => {
     mockKeychain.set('lconnect.account', JSON.stringify({ owner: 'taro', refresh: 'r' }));
     const receipts = freshReceipts();
@@ -361,6 +426,40 @@ describe('返事をアプリの形にする', () => {
       ['apply', 'a1', '最終承認待ち', '2026-12-09 18:20'],
       ['import', null, null, '2026-12-01 09:00'],
     ]);
+  });
+
+  it('履歴・承認の行は、続きを読む位置（L-Connec+ の一覧での、その行の次。出さない行も数える）を持つ', () => {
+    const rows = [
+      { id: 't1', type: '受け取り', amounts: 1, created_at: '2026-12-10 10:00:00' },
+      { id: 'x1', type: 'なにか', amounts: 1, created_at: '2026-12-09 10:00:00' },
+      { id: 't2', type: '受け渡し', amounts: 1, created_at: '2026-12-08 10:00:00' },
+      { id: 'x2', type: 'なにか', amounts: 1, created_at: '2026-12-07 10:00:00' },
+    ];
+    expect(historyOf(rows).map((h) => h.next)).toEqual([1, 3]);
+    expect(historyOf(rows, 20).map((h) => h.next)).toEqual([21, 23]);
+    expect(approvalsOf([{ apply_id: '' }, { apply_id: 'a1' }], 10).map((a) => a.next)).toEqual([12]);
+    // 画面は、出している行のいちばん先の位置から続きを読む（出している件数 2 からではない）。位置のない行（デモ）は件数
+    expect(nextOffset(historyOf(rows))).toBe(3);
+    expect(nextOffset([{}, {}, {}])).toBe(3);
+    expect(nextOffset([])).toBe(0);
+  });
+
+  it('続きの 1 回ぶんに出せる行が 1 つもなければ、その先を続けて読む（0 件を返して「もう続きはない」にしない）。L-Connec+ が 0 件を返したら終わり', async () => {
+    const unknown = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, type: 'なにか' }));
+    const pages = new Map<number, unknown>([
+      [20, unknown(20)],
+      [40, unknown(5)],
+      [45, [{ id: 't9', type: '受け取り', amounts: 1, created_at: '2026-12-01 10:00:00' }]],
+    ]);
+    const asked: number[] = [];
+    const read = async (at: number) => (asked.push(at), pages.get(at) ?? []);
+    expect((await readPage(20, read, historyOf)).map((h) => [h.detailId, h.next])).toEqual([['t9', 46]]);
+    expect(asked).toEqual([20, 40, 45]);
+    expect(await readPage(46, read, historyOf)).toEqual([]);
+    // 出せる行のない回が続いても、読み続けない
+    const endless: number[] = [];
+    expect(await readPage(0, async (at) => (endless.push(at), unknown(20)), historyOf)).toEqual([]);
+    expect(endless).toHaveLength(6);
   });
 
   it('申請: 判定者のうち配分者は被配分者、ほかは承認の段。自分が判定する番は Web 版と同じく自分の「未判定」', () => {
@@ -427,6 +526,6 @@ describe('返事をアプリの形にする', () => {
     });
     expect(
       approvalsOf([{ apply_id: 'a1', display_apply_id: 'K-1', name: '見本 花子', applicant_department_name: '見本部', apply_category: '一般', apply_usage_classification: 'ゴルフ', amounts: 10000, apply_status: '第１承認待ち', created_at: '2026-12-11 18:05:10' }]),
-    ).toEqual([{ id: 'a1', applyNo: 'K-1', applicant: { id: '', name: '見本 花子', dept: '見本部' }, createdAt: '2026-12-11 18:05', category: '一般', usage: 'ゴルフ', amount: 10000, status: '第１承認待ち' }]);
+    ).toEqual([{ id: 'a1', applyNo: 'K-1', applicant: { id: '', name: '見本 花子', dept: '見本部' }, createdAt: '2026-12-11 18:05', category: '一般', usage: 'ゴルフ', amount: 10000, status: '第１承認待ち', next: 1 }]);
   });
 });

@@ -108,7 +108,7 @@ describe('まとめて残業申請', () => {
       null,
     );
     expect(results).toEqual([
-      { date: a.date, error: null },
+      { date: a.date, error: null, mailed: true },
       { date: b.date, error: '時刻が不正です', unsure: false },
     ]);
     const after = demoMonth('2026-12', today).days;
@@ -124,7 +124,7 @@ describe('まとめて残業申請', () => {
     const text = { reason: '見本', remarks: '' };
     const results: BulkResult[] = [];
     await expect(submitOverApplies(demo, DEMO_TIMS_PERSON, '残業', days, text, approver, null, results)).rejects.toBeInstanceOf(SessionExpiredError);
-    expect(results).toEqual([{ date: '2026-12-21', error: null }]);
+    expect(results).toEqual([{ date: '2026-12-21', error: null, mailed: true }]);
     await submitOverApplies(demo, DEMO_TIMS_PERSON, '残業', days, text, approver, null, results);
     expect(results.map((r) => r.date)).toEqual(['2026-12-21', '2026-12-22', '2026-12-23']);
     expect(submit.mock.calls.map((c) => c[1].from)).toEqual(['2026-12-21', '2026-12-22', '2026-12-22', '2026-12-23']);
@@ -139,7 +139,7 @@ describe('飛び飛びの日の有給', () => {
     const base: ApplyDraft = { form: 'frmApply_yukyu', kind: '有休', from: '', to: '', transferDate: '', tmFrom: 0, tmTo: 0, reason: '私用', remarks: '' };
     const days = ['2027-01-12', '2027-01-19', '2027-01-26'];
     const results = await submitApplies(demo, DEMO_TIMS_PERSON, days.map((day) => ({ ...base, from: day, to: day })), approver, null);
-    expect(results).toEqual(days.map((date) => ({ date, error: null })));
+    expect(results).toEqual(days.map((date) => ({ date, error: null, mailed: true })));
     const titles = demoApply.demoMyApplies(['申請中']).filter((a) => days.some((day) => a.title.startsWith(day.replaceAll('-', '/'))));
     expect(titles).toHaveLength(3);
     expect(titles.every((a) => !a.title.includes('~'))).toBe(true);

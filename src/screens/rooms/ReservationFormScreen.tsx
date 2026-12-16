@@ -5,17 +5,17 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Badge, Button, Empty, Field, Row, Screen, Section, TextArea } from '../../components/ui/kit';
-import { dateLabel, DateField, SelectField, TimeRange } from '../../components/ui/pickers';
+import { DateField, SelectField, TimeRange } from '../../components/ui/pickers';
 import { useServerData, type LoadFailure } from '../../components/ui/useServerData';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
-import { addDays } from '../../core/calendar';
+import { addDays, dateLabel } from '../../core/calendar';
 import type { Reservation, ReservationDraft, Room } from '../../models/rooms';
 import { conflictsOf, draftOf, draftProblem, firstRoomDay, hm, isBookable, isPast, isRoomDay, minutesOf, nowOn, rangeText, roomDayFrom, sameDraft } from '../../rooms/roomRules';
 import { todayString } from '../../core/clock';
 import { createReservation, loadReservation, loadSiteDay, updateReservation, type RoomsBase } from '../../rooms/roomsSource';
 import { rememberTitle } from '../../rooms/recentTitles';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { lastSiteId, RoomsLoaded, RoomsNote, TimeScale, Timeline, useRoomsBase } from './roomParts';
 
 const TITLE = '会議室予約';
@@ -81,9 +81,9 @@ export function EditReservationScreen({
   title?: string;
   kindId?: string;
 }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const base = useRoomsBase();
-  const one = useServerData(async (signal) => ({ r: await loadReservation(session!, id, { signal }) }), [session, id]);
+  const one = useServerData(async (signal) => ({ r: await loadReservation(session, id, { signal }) }), [session, id]);
   const both = base.data && one.data ? { ...base.data, found: one.data.r } : null;
   return (
     <Frame base={{ ...base, data: both, loading: base.loading || one.loading, failure: base.failure ?? one.failure }}>
@@ -137,7 +137,7 @@ function Frame<T>({
 }
 
 function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial: ReservationDraft; editing?: Reservation }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const { sites, rooms, rules } = base;
   const today = todayString();
   const [draft, setDraft] = useState(initial);
@@ -152,7 +152,7 @@ function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial:
   const siteRooms = useMemo(() => rooms.filter((r) => r.siteId === siteId && isBookable(r)), [rooms, siteId]);
 
   // 重なりを見るための、その拠点のその日の予約（会議室の選択肢に、会議室ごとの空きも出す）
-  const day = useServerData(async (signal) => (siteId && draft.date ? loadSiteDay(session!, siteId, draft.date, { signal }) : []), [session, siteId, draft.date]);
+  const day = useServerData(async (signal) => (siteId && draft.date ? loadSiteDay(session, siteId, draft.date, { signal }) : []), [session, siteId, draft.date]);
   const span = draft.start !== null && draft.end !== null && draft.end > draft.start ? { start: draft.start, end: draft.end } : null;
   const clashesIn = (roomId: string) => (span && day.data ? conflictsOf({ ...span, roomId, date: draft.date }, day.data, editing?.id) : []);
   const clashes = clashesIn(draft.roomId);
@@ -174,11 +174,11 @@ function ReservationForm({ base, initial, editing }: { base: RoomsBase; initial:
     const what = [`${site?.name ?? ''} ${room?.name ?? ''}`, `${dateLabel(draft.date)} ${rangeText(draft.start!, draft.end!)}`, draft.title.trim()].join('\n');
     if (!(await confirm(TITLE, `${editing ? '以下の内容に変更しますか？' : '以下の内容で予約しますか？'}\n\n${what}`, editing ? '変更する' : '予約する'))) return;
     const ok = await run(TITLE, async () => {
-      if (editing) await updateReservation(session!, editing.id, draft);
-      else await createReservation(session!, draft);
+      if (editing) await updateReservation(session, editing.id, draft);
+      else await createReservation(session, draft);
     });
     if (ok) {
-      if (!editing) void rememberTitle(session!.username, draft.title);
+      if (!editing) void rememberTitle(session.username, draft.title);
       await notify(TITLE, editing ? '予約を変更しました。' : '予約しました。');
       leave();
     } else {

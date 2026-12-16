@@ -5,25 +5,26 @@ import { useCallback } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Badge, Button, CardList, Empty, Row, Section } from '../../components/ui/kit';
-import { dateLabel } from '../../components/ui/pickers';
+import { useMoreItems } from '../../components/ui/useMoreItems';
+import { dateLabel } from '../../core/calendar';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
 import { useColors } from '../../core/theme';
 import type { VoucherHistory, VoucherLot } from '../../models/vouchers';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { expiresSoon, totalOf, yen } from '../../vouchers/voucherRules';
 import { canWriteVouchers, loadMoreHistory, loadVoucherHome } from '../../vouchers/vouchersSource';
-import { HistoryRow, Pair, useMoreItems, VouchersLoaded, VouchersNote } from './voucherParts';
+import { HistoryRow, Pair, VouchersLoaded, VouchersNote } from './voucherParts';
 
 const keyOf = (h: VoucherHistory) => h.id;
 
 export function VouchersScreen() {
-  const { session } = useSession();
-  const home = useServerData((signal) => loadVoucherHome(session!, { signal }), [session]);
+  const session = useSignedInSession();
+  const home = useServerData((signal) => loadVoucherHome(session, { signal }), [session]);
   // わたす・申請・判定から戻ったら、残りと履歴を読み直す
-  useReloadOnFocus(home.reload);
+  useReloadOnFocus(home.reloadIfStale);
   // 履歴は、下まで送ると続きを読む（Web 版と同じ）
-  const more = useMoreItems(home.data?.history ?? null, useCallback((offset: number) => loadMoreHistory(session!, offset), [session]));
+  const more = useMoreItems(home.data?.history ?? null, useCallback((offset: number) => loadMoreHistory(session, offset), [session]));
   const renderItem = useCallback((h: VoucherHistory, first: boolean) => <HistoryRow h={h} first={first} />, []);
   return (
     <CardList
@@ -42,7 +43,7 @@ export function VouchersScreen() {
             {(d) => (
               <>
                 <Balance lots={d.lots} />
-                {canWriteVouchers(session!) ? (
+                {canWriteVouchers(session) ? (
                   <Pair>
                     <Button title="金券をわたす" kind="secondary" onPress={() => router.push('/vouchers/give')} disabled={d.lots.length === 0} />
                     <Button title="精算申請" kind="secondary" onPress={() => router.push('/vouchers/new')} />

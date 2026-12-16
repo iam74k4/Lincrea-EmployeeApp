@@ -68,7 +68,7 @@ describe('知らせのメール（ページの makeMailSentence と同じ文）'
     const m = healthMail('reserve', line);
     expect(m.subject).toBe('【健診】健康診断予約登録のお知らせ');
     expect(m.text).toBe(
-      'L-Health Care からのお知らせです。\n\n\n「健康診断予約」が登録されました。\n\n\n●予約内容\n' +
+      'L-Health Care からのお知らせです。\n\n「健康診断予約」が登録されました。\n\n\n●予約内容\n' +
         '　　所属部門　：見本チーム\n　　受診者　　：見本　太郎\n　　健診種別　：Ｂ健診(生活習慣病予防健診）\n　　健診予定日：2026年12月9日\n　　健診機関名：東中野保健センター\n\n\n' +
         '※当メールはシステムから自動的に送信されたメールです。当メールに対する返信は行わないで下さい。\n',
     );

@@ -14,16 +14,13 @@
 // iPhone は、シート（Modal）を出しているあいだ、その下の画面から別のシートを出せない。会議室予約の画面は、
 // 読み込むときに自分のシートを開いていないので、ログイン後の画面の組（src/app/(app)/_layout.tsx）に 1 つだけ置く。
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Keyboard, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
+import { SignInProgress, SignInSheetFrame, signInStyles, SignInWebView, type SignInOutcome } from '../../components/SignInSheet';
 import { Button, Field, Note, OnGlass, Section } from '../../components/ui/kit';
 import { failureOf } from '../../components/ui/useServerData';
 import { useColors } from '../../core/theme';
-import { Icon } from '../../platform/icons';
-import { MODAL_REPORTS_DISMISS } from '../../platform/modal';
-import { roomsSignInRequested, settleRoomsSignIn, subscribeRoomsSignIn, type RoomsSignInOutcome } from '../../rooms/roomsSignIn';
+import { roomsSignInRequested, settleRoomsSignIn, subscribeRoomsSignIn } from '../../rooms/roomsSignIn';
 import { allowedFrameInRoomsSignIn, allowedInRoomsSignIn, confirmRoomsSignIn, reachedRooms, startRoomsSignIn, suggestedRoomsUserId } from '../../rooms/roomsSource';
 import { useSession } from '../../session/SessionContext';
 
@@ -44,13 +41,13 @@ function RoomsSignInSheet() {
   const [userId, setUserId] = useState('');
   const [step, setStep] = useState<Step>({ kind: 'starting' });
   const [error, setError] = useState<string | null>(null);
-  // 閉じ方。決まったらシートを閉じ、閉じ終えてから知らせる（src/components/ReloginSheet.tsx と同じ）
-  const [outcome, setOutcome] = useState<RoomsSignInOutcome | null>(null);
+  // 閉じ方。決まったらシートを閉じ、閉じ終えてから知らせる（src/components/SignInSheet.tsx の SignInSheetFrame）
+  const [outcome, setOutcome] = useState<SignInOutcome | null>(null);
   const finishing = useRef(false);
   // サインインに使っているメールアドレス（済んだら、入ったのがこの人かを確かめる）
   const signingInAs = useRef('');
 
-  const close = (next: RoomsSignInOutcome) => {
+  const close = (next: SignInOutcome) => {
     Keyboard.dismiss();
     setOutcome(next);
   };
@@ -102,16 +99,6 @@ function RoomsSignInSheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときに一度だけ
   }, [session]);
 
-  useEffect(() => {
-    if (!outcome) return;
-    if (!MODAL_REPORTS_DISMISS) {
-      settleRoomsSignIn(outcome);
-      return;
-    }
-    const timer = setTimeout(() => settleRoomsSignIn(outcome), 1500);
-    return () => clearTimeout(timer);
-  }, [outcome]);
-
   const next = () => {
     const id = userId.trim();
     if (!id) return;
@@ -120,114 +107,70 @@ function RoomsSignInSheet() {
   };
 
   return (
-    <Modal
-      visible={outcome === null}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => close('cancel')}
-      onDismiss={MODAL_REPORTS_DISMISS ? () => settleRoomsSignIn(outcome ?? 'cancel') : undefined}
-    >
-      {/* 上の余白は、シートが状態バーに重なるときだけ付く（Android 15 から。iPhone のシートは重ならず 0） */}
-      <SafeAreaView edges={['top']} style={[styles.sheet, { backgroundColor: c.background }]}>
-        <View style={styles.head}>
-          <Text style={[styles.title, { color: c.text }]} accessibilityRole="header">
-            CoCoToru にサインイン
-          </Text>
-          <Pressable onPress={() => close('cancel')} accessibilityRole="button" accessibilityLabel="閉じる" hitSlop={12}>
-            <Icon name="close" size={17} weight="semibold" tintColor={c.text} />
+    <SignInSheetFrame title="CoCoToru にサインイン" outcome={outcome} onClose={() => close('cancel')} settle={settleRoomsSignIn}>
+      {step.kind === 'web' ? (
+        <>
+          <Pressable
+            onPress={() => {
+              setError(null);
+              setStep({ kind: 'user' });
+            }}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={styles.change}
+          >
+            <Text style={[styles.changeText, { color: c.accent }]}>メールアドレスを変更</Text>
           </Pressable>
-        </View>
-        {step.kind === 'web' ? (
-          <>
-            <Pressable
-              onPress={() => {
-                setError(null);
-                setStep({ kind: 'user' });
-              }}
-              accessibilityRole="button"
-              hitSlop={8}
-              style={styles.change}
-            >
-              <Text style={[styles.changeText, { color: c.accent }]}>メールアドレスを変更</Text>
-            </Pressable>
-            <WebView
-              source={{ uri: step.url }}
-              // アプリの通信が SSO で受け取ったクッキーを渡し、Microsoft のあとに受け取ったクッキー（SSO の印・CoCoToru のセッション）を返してもらう
-              sharedCookiesEnabled
-              thirdPartyCookiesEnabled
-              // 開くたびにまっさらな保存域を使う（iOS。WebView に残ったクッキーは、ログアウトで消せないため。クッキーはアプリの通信の側にだけ残す）
-              cacheEnabled={false}
-              setSupportMultipleWindows={false}
-              originWhitelist={['https://*']}
-              // CoCoToru・SSO・Microsoft のサインインの画面のほかへは移らない（規約などのリンクは、端末のブラウザーで開く）
-              onShouldStartLoadWithRequest={(request) => {
-                // 画面の中の枠（iOS だけが知らせる）は、Microsoft のサインインの仕組みのものだけ読む（ブラウザーでも開かない）
-                if (request.isTopFrame === false) return allowedFrameInRoomsSignIn(request.url);
-                if (allowedInRoomsSignIn(request.url)) return true;
-                if (request.url.startsWith('https://')) void Linking.openURL(request.url);
-                return false;
-              }}
-              startInLoadingState
-              // 読み終えたとき（iPhone は、WebView のクッキーをアプリの通信へ写したあと）だけ
-              onLoad={({ nativeEvent: nav }) => {
-                if (!nav.loading && reachedRooms(nav.url)) finish();
-              }}
-              onError={() => failed(new Error('サインイン画面を読み込めませんでした。通信環境の良い場所で再度お試しください。'))}
-              onHttpError={(e) => {
-                if (e.nativeEvent.statusCode >= 400) failed(new Error('サインインできませんでした。再度お試しください。'));
-              }}
-              style={styles.web}
-            />
-          </>
-        ) : step.kind === 'starting' || step.kind === 'finishing' ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={c.textSecondary} />
-            <Text style={[styles.lead, { color: c.textSecondary }]}>{step.kind === 'starting' ? 'サインイン画面を開いています…' : 'サインイン中…'}</Text>
-          </View>
-        ) : (
-          <OnGlass>
-            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
-              <Text style={[styles.lead, { color: c.text }]}>会議室予約を利用するには、CoCoToru へのサインインが必要です。会社のメールアドレスを入力し、Microsoft アカウントでサインインしてください。</Text>
-              {error ? (
-                <Text style={[styles.lead, { color: c.danger }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                  {error}
-                </Text>
-              ) : null}
-              <Section>
-                <Field
-                  first
-                  label="メールアドレス"
-                  value={userId}
-                  onChangeText={setUserId}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  textContentType="username"
-                  autoComplete="email"
-                  maxLength={MAX_LENGTH}
-                  returnKeyType="next"
-                  onSubmitEditing={next}
-                  autoFocus={!userId}
-                />
-              </Section>
-              <Button title="次へ" onPress={next} disabled={!userId.trim()} />
-              <Note text="サインイン後は、最後の利用から 30 日間はサインインを省略できます。" />
-            </ScrollView>
-          </OnGlass>
-        )}
-      </SafeAreaView>
-    </Modal>
+          {/* CoCoToru・SSO・Microsoft のサインインの画面のほかへは移らない（枠は Microsoft のサインインの仕組みのものだけ）。
+              済んだと分かるのは、CoCoToru の画面を読み終えたとき（iPhone は、WebView のクッキーをアプリの通信へ写したあと） */}
+          <SignInWebView
+            url={step.url}
+            isPage={allowedInRoomsSignIn}
+            isFrame={allowedFrameInRoomsSignIn}
+            onLoaded={(url) => {
+              if (reachedRooms(url)) void finish();
+            }}
+            onFailed={(e) => failed(e)}
+          />
+        </>
+      ) : step.kind === 'starting' || step.kind === 'finishing' ? (
+        <SignInProgress starting={step.kind === 'starting'} />
+      ) : (
+        <OnGlass>
+          <ScrollView contentContainerStyle={signInStyles.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
+            <Text style={[signInStyles.lead, { color: c.text }]}>会議室予約を利用するには、CoCoToru へのサインインが必要です。会社のメールアドレスを入力し、Microsoft アカウントでサインインしてください。</Text>
+            {error ? (
+              <Text style={[signInStyles.lead, { color: c.danger }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+            <Section>
+              <Field
+                first
+                label="メールアドレス"
+                value={userId}
+                onChangeText={setUserId}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="username"
+                autoComplete="email"
+                maxLength={MAX_LENGTH}
+                returnKeyType="next"
+                onSubmitEditing={next}
+                autoFocus={!userId}
+              />
+            </Section>
+            <Button title="次へ" onPress={next} disabled={!userId.trim()} />
+            <Note text="サインイン後は、最後の利用から 30 日間はサインインを省略できます。" />
+          </ScrollView>
+        </OnGlass>
+      )}
+    </SignInSheetFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20 },
-  title: { fontSize: 20, fontWeight: '700' },
-  body: { paddingHorizontal: 16, paddingBottom: 40, gap: 16 },
-  lead: { fontSize: 15, lineHeight: 22, paddingHorizontal: 4 },
-  web: { flex: 1 },
   change: { alignSelf: 'flex-start', paddingHorizontal: 20, paddingBottom: 10, minHeight: 44, justifyContent: 'center' },
   changeText: { fontSize: 15, fontWeight: '600' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
 });

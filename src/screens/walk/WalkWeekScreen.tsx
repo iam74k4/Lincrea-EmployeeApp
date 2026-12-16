@@ -11,7 +11,7 @@ import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 import { todayString } from '../../core/clock';
 import type { WalkGoal, WalkStep } from '../../models/walk';
 import { healthAvailable, healthSourceName, stepsOn } from '../../platform/health';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { canEnterSteps, comma, daysOfWeek, progressOf, stepsOfText, type WalkWeek } from '../../walk/walkRules';
 import { loadWalkCalendar, saveSteps } from '../../walk/walkSource';
 import { shortDate } from './WalkCalendarScreen';
@@ -20,9 +20,9 @@ import { ProgressBar } from './ProgressBar';
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日'];
 
 export function WalkWeekScreen({ week }: { week: WalkWeek }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
-  const data = useServerData((signal) => loadWalkCalendar(session!, today, { signal }), [session, week.week]);
+  const data = useServerData((signal) => loadWalkCalendar(session, today, { signal }), [session, week.week]);
   // 読めたら、入力の画面（保存のボタンを下に固定するので、画面ごと Entry が持つ）
   if (data.data) return <Entry week={week} today={today} steps={data.data.steps} goals={data.data.goals} />;
   return (
@@ -35,7 +35,7 @@ export function WalkWeekScreen({ week }: { week: WalkWeek }) {
 }
 
 function Entry({ week, today, steps, goals }: { week: WalkWeek; today: string; steps: WalkStep[]; goals: WalkGoal[] }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const days = daysOfWeek(week);
   const editable = canEnterSteps(week, today);
   const goal = goals.find((g) => g.week === week.week)?.stepsGoal ?? 0;
@@ -97,7 +97,6 @@ function Entry({ week, today, steps, goals }: { week: WalkWeek; today: string; s
   const total = numbers.reduce((s, n) => s + n, 0);
 
   const save = async () => {
-    if (!session) return;
     const ok = await run('保存できませんでした', () => saveSteps(session, week.week, days, numbers));
     if (!ok) return;
     await notify('完了', '歩数を保存しました。');

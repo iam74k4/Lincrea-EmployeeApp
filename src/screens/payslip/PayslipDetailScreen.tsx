@@ -6,7 +6,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { HiddenWebPage } from '../../components/HiddenWebPage';
 import { Button, Empty, Loaded, Note, Row, Screen, Section } from '../../components/ui/kit';
-import { dateLabel } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useServerData } from '../../components/ui/useServerData';
 import { sizes, useColors } from '../../core/theme';
 import type { PayslipEntry } from '../../models/payslip';
@@ -20,12 +20,12 @@ import {
   type PayslipPdfRequest,
 } from '../../payslip/payslipSource';
 import { openFile, saveIncoming } from '../../platform/files';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 
 export function PayslipDetailScreen({ entry, listYear }: { entry: PayslipEntry; listYear: number }) {
   usePrivacyScreen('payslip-detail');
-  const { session } = useSession();
+  const session = useSignedInSession();
   const unlocked = session ? isPayslipUnlocked(session) : false;
   if (!unlocked) {
     return (
@@ -39,13 +39,13 @@ export function PayslipDetailScreen({ entry, listYear }: { entry: PayslipEntry; 
 }
 
 function Detail({ entry, listYear }: { entry: PayslipEntry; listYear: number }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const c = useColors();
   // 中身がない（null）と、読み込み中（data が null）を分けるため、包んで持つ
-  const detail = useServerData(async (signal) => ({ found: await loadPayslipDetail(session!, entry, { signal }) }), [session, entry.kind, entry.payDateRaw]);
+  const detail = useServerData(async (signal) => ({ found: await loadPayslipDetail(session, entry, { signal }) }), [session, entry.kind, entry.payDateRaw]);
 
   useEffect(() => {
-    if (session) notePayslipOpened(session, entry);
+    notePayslipOpened(session, entry);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -77,7 +77,7 @@ function Detail({ entry, listYear }: { entry: PayslipEntry; listYear: number }) 
                   ))}
                 </Section>
               ))}
-              {session?.demo ? null : <PdfButton entry={entry} listYear={listYear} />}
+              {session.demo ? null : <PdfButton entry={entry} listYear={listYear} />}
             </>
           );
         }}
@@ -91,7 +91,7 @@ function Detail({ entry, listYear }: { entry: PayslipEntry; listYear: number }) 
  * （共有のボタンから「ファイル」に保存・プリント・送る）。src/server/ezcraft/payslip/payslipPdf.ts
  */
 function PdfButton({ entry, listYear }: { entry: PayslipEntry; listYear: number }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const [request, setRequest] = useState<PayslipPdfRequest | null>(null);
   // 1 回の「PDF を保存」で、終わりの知らせを 1 回だけ受ける（届いた・作れなかった・時間切れ・画面を閉じた）
   const finished = useRef(true);
@@ -118,7 +118,7 @@ function PdfButton({ entry, listYear }: { entry: PayslipEntry; listYear: number 
   );
 
   const start = () => {
-    if (request || !session) return;
+    if (request) return;
     const next = payslipPdfRequest(session, entry, listYear);
     if (!next) {
       Alert.alert('PDF を作れませんでした', '明細の一覧から開き直してください。');

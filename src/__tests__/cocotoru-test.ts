@@ -9,7 +9,7 @@ import type { Session } from '../auth/login';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { clearCookies } from '../platform/cookies';
-import { CanceledError } from '../server/http';
+import { CanceledError, SignInDeclinedError } from '../server/http';
 
 import {
   accountMatch,
@@ -52,12 +52,12 @@ import {
   loadMyReservations,
   loadRoomsBase,
   ROOMS_SIGN_IN_NEEDED,
-  roomsBeforeLogin,
-  RoomsSignInRequiredError,
+  roomsAccount,
   startRoomsSignIn,
   suggestedRoomsUserId,
   usesSampleRooms,
 } from '../rooms/roomsSource';
+import { linkAccounts, prepareAccounts, signOutAccounts } from '../session/linkedAccounts';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -119,7 +119,8 @@ beforeEach(async () => {
   mockedFetch.mockImplementation(async (url) => reply(String(url), 200));
   await logout(); // 覚えていた自分の ID を忘れる
   forgetRoomsBase();
-  forgetRooms({ byUser: false }); // 確かめた人を忘れる
+  await forgetRooms({ byUser: false }); // 確かめた人を忘れる
+  linkAccounts([roomsAccount]); // アプリのログイン・ログアウトに合わせた始末（ふだんは app/_layout.tsx がつなぐ）
   await AsyncStorage.clear();
   mockedFetch.mockReset();
   mockedClear.mockReset();
@@ -708,7 +709,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
     await settle();
     settleRoomsSignIn('cancel');
     const error = await loading;
-    expect(error).toBeInstanceOf(RoomsSignInRequiredError);
+    expect(error).toBeInstanceOf(SignInDeclinedError);
     expect((error as Error).message).toBe(ROOMS_SIGN_IN_NEEDED);
   });
 
@@ -742,7 +743,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'taro', userId: 'taro@example.com' }));
     const state = { signedIn: true, logoutWorks: 'offline' as boolean | 'offline' };
     account(state);
-    forgetRooms({ byUser: true });
+    signOutAccounts(true);
     await settle();
     expect(await saved()).toEqual({ owner: 'taro', userId: 'taro@example.com', signedOut: true });
     // 同じ人がまたログインしても、CoCoToru のログアウトを済ませてから
@@ -784,7 +785,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
     mockedClear.mockResolvedValue(true);
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'taro', userId: 'taro@example.com' }));
     account({ signedIn: true, logoutWorks: 'offline' });
-    forgetRooms({ byUser: true });
+    signOutAccounts(true);
     await settle();
     expect(calls()[0]).toBe(`GET ${COCOTORU}/login/logout/`);
     expect(mockedClear).toHaveBeenCalledTimes(1);
@@ -793,7 +794,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
     // CoCoToru を使っていなくても、クッキーは消す（EZCraft のログインのクッキーも残さない。CoCoToru にはつながない）
     mockedFetch.mockClear();
     mockedClear.mockClear();
-    forgetRooms({ byUser: true });
+    signOutAccounts(true);
     await settle();
     expect(mockedClear).toHaveBeenCalledTimes(1);
     expect(mockedFetch).not.toHaveBeenCalled();
@@ -801,7 +802,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
 
   test('ログインが切れて戻るとき（使う人のログアウトでない）は、クッキーを消さない', async () => {
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'taro', userId: 'taro@example.com' }));
-    forgetRooms({ byUser: false });
+    signOutAccounts(false);
     await settle();
     expect(mockedClear).not.toHaveBeenCalled();
     expect(await saved()).toEqual({ owner: 'taro', userId: 'taro@example.com' });
@@ -810,17 +811,17 @@ describe('会議室予約の読み先（roomsSource）', () => {
   test('ログインする前: 前に別の人が CoCoToru を使っていたら、端末のクッキーを消してアカウントを忘れる（つながない）。同じ人なら消さない', async () => {
     mockedClear.mockResolvedValue(true);
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'hanako', userId: 'hanako@example.com' }));
-    await roomsBeforeLogin('taro');
+    await prepareAccounts('taro');
     expect(mockedClear).toHaveBeenCalledTimes(1);
     expect(await saved()).toBeNull();
     // 同じ人: 消さない（SSO の印が残り、Microsoft のサインインはし直さなくてよい）
     mockedClear.mockClear();
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'taro', userId: 'taro@example.com' }));
-    await roomsBeforeLogin('taro');
+    await prepareAccounts('taro');
     expect(mockedClear).not.toHaveBeenCalled();
     // 同じ人でも、ログアウトを確かめられていなければ消す
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'taro', userId: '', signedOut: true }));
-    await roomsBeforeLogin('taro');
+    await prepareAccounts('taro');
     expect(mockedClear).toHaveBeenCalledTimes(1);
     expect(await saved()).toBeNull();
     expect(mockedFetch).not.toHaveBeenCalled();
@@ -828,7 +829,7 @@ describe('会議室予約の読み先（roomsSource）', () => {
 
   test('ログインする前にクッキーを消せなければ、アカウントは覚えたまま（読む前に CoCoToru からログアウトする）', async () => {
     await AsyncStorage.setItem('rooms.account', JSON.stringify({ owner: 'hanako', userId: 'hanako@example.com' }));
-    await roomsBeforeLogin('taro');
+    await prepareAccounts('taro');
     expect(mockedClear).toHaveBeenCalledTimes(1);
     expect(await saved()).toEqual({ owner: 'hanako', userId: 'hanako@example.com' });
   });

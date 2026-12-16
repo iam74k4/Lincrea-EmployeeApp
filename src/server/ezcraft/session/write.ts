@@ -190,7 +190,7 @@ function writer(transId: number, screen: RunScreen): Writer {
 }
 
 /**
- * 1つのトランザクションで書く。work が投げたら rollBack して投げ直す。commit の結果が分からなければ WriteUnknownError。
+ * 1つのトランザクションで書く。work が投げたら rollBack して投げ直す。commit の結果が分からなければ（返事が来ない・失敗の返事・読めない返事）WriteUnknownError。
  * 表の定義は、トランザクションを始める前に読んでおく（tables）。読む表が分かっていれば、待ち時間が短くなる
  */
 export async function inTransaction<T>(screen: RunScreen, tables: readonly string[], work: (w: Writer) => Promise<T>): Promise<T> {
@@ -211,7 +211,9 @@ export async function inTransaction<T>(screen: RunScreen, tables: readonly strin
   try {
     await transaction('commit', transId, screen);
   } catch (error) {
-    if (error instanceof NetworkError) throw new WriteUnknownError();
+    // commit を送ったあとは、返事が来ない（通信）・サーバーの側の失敗・読めない返事のどれでも、書けたかどうかは分からない。
+    // ログインが切れていたとき（最初の関門で断られ、何もしていない）だけは、そのまま投げる
+    if (error instanceof NetworkError || error instanceof ServerError || error instanceof ShapeError) throw new WriteUnknownError();
     throw error;
   }
   return result;

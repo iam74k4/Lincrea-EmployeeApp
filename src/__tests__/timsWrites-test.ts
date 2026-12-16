@@ -8,7 +8,8 @@ import * as common from '../server/ezcraft/tims/common';
 import * as day from '../server/ezcraft/tims/day';
 import * as month from '../server/ezcraft/tims/month';
 import * as apply from '../server/ezcraft/tims/apply';
-import { applyMonth, deleteDay, loadTimsMe, saveDay, type DayForm } from '../attendance/timsSource';
+import { applyMonth, deleteDay, saveDay, type DayForm } from '../attendance/timsSource';
+import { loadTimsMe } from '../employee/employeeSource';
 import { monthTotalsOf, type DayDraft } from '../attendance/timsRules';
 import { approveApply, cancelApply, rejectApply, submitApply } from '../apply/applySource';
 import type { ApplyDraft } from '../apply/applyRules';
@@ -263,6 +264,9 @@ function dayForm(date: string, workType: string, patch: Partial<DayForm> = {}): 
   };
 }
 
+/** 工数の 1 行（日の登録は、勤務時間と工数の合計が合っていないと書かない） */
+const line = (minutes: number) => ({ projectNo: 'P001', projectName: '案件 A', contentId: 'C1', contentName: '設計', telework: false, minutes, remark: '' });
+
 function draft(patch: Partial<DayDraft> = {}): DayDraft {
   return {
     start: 540,
@@ -289,12 +293,12 @@ test('平日の登録（休憩・時間単位の休暇 2 つ・遅刻・工数�
 });
 
 test('所定休日に働いた日の登録（代休を付ける）', async () => {
-  await saveDay(SESSION, dayForm('2026-12-05', '一般・所定休日'), draft({ end: 1080, breaks: [{ from: 720, to: 780 }, none, none, none] }), NOW);
+  await saveDay(SESSION, dayForm('2026-12-05', '一般・所定休日'), draft({ end: 1080, breaks: [{ from: 720, to: 780 }, none, none, none], lines: [line(480)] }), NOW);
   expect(log).toMatchSnapshot();
 });
 
 test('法定休日に短く働いた日の登録（代休を外す）', async () => {
-  await saveDay(SESSION, dayForm('2026-12-06', '一般・法定休日'), draft({ start: 600, end: 720, breaks: [none, none, none, none], lines: [] }), NOW);
+  await saveDay(SESSION, dayForm('2026-12-06', '一般・法定休日'), draft({ start: 600, end: 720, breaks: [none, none, none, none], lines: [line(120)] }), NOW);
   expect(log).toMatchSnapshot();
 });
 
@@ -323,6 +327,7 @@ function calendarDay(date: string, patch: Partial<CalendarDay> = {}): CalendarDa
     offDay: false,
     spOffDay: false,
     registered: true,
+    unregistered: false,
     label: '通常勤務',
     tone: 'normal',
     hint: '',
@@ -381,7 +386,7 @@ test.each<[string, Partial<ApplyDraft>, boolean]>([
   ['振休', { form: 'frmApply_hurikyu', kind: '振休', from: '2026-12-08', transferDate: '2026-12-05', tmFrom: 0, tmTo: 0 }, false],
 ])('申請: %s', async (_name, patch, withSecond) => {
   const result = await submitApply(SESSION, ME, applyDraft(patch), FIRST, withSecond ? SECOND : null, NOW);
-  expect(result).toEqual({ applyNo: 901 });
+  expect(result).toEqual({ applyNo: 901, mailed: true });
   expect(log).toMatchSnapshot();
 });
 
@@ -428,14 +433,69 @@ describe('申請を止める場合（何も書かない）', () => {
 
 test('日の登録: 代休を申請した休日出勤日は、代休が付かない時間に減らせない', async () => {
   m(day.hasTransferApply).mockResolvedValue(true);
-  await expect(saveDay(SESSION, dayForm('2026-12-05', '一般・所定休日'), draft({ start: 600, end: 720, breaks: [none, none, none, none], lines: [] }), NOW)).rejects.toThrow('代休申請の元日のため');
+  await expect(saveDay(SESSION, dayForm('2026-12-05', '一般・所定休日'), draft({ start: 600, end: 720, breaks: [none, none, none, none], lines: [line(120)] }), NOW)).rejects.toThrow('代休申請の元日のため');
   expect(log.filter(([op]) => op !== 'transaction')).toEqual([]);
+});
+
+test('日の登録: 入力の確かめを通らない値は、画面でない入口から呼ばれても書かない', async () => {
+  await expect(saveDay(SESSION, dayForm('2026-12-01', '一般・平日'), draft({ lines: [] }), NOW)).rejects.toThrow('プロジェクトを1行以上入れてください');
+  expect(log).toEqual([]);
 });
 
 test('日の登録: 申請より長い時間休は止める', async () => {
   m(day.fetchTimedApplies).mockResolvedValue([{ kind: '有休（時間単位）', from: 540, to: 600 }]);
   await expect(saveDay(SESSION, dayForm('2026-12-01', '一般・平日'), draft({ leave1: '有休（時間単位）', leave1TimeUnit: true, leave1Span: { from: 540, to: 660 } }), NOW)).rejects.toThrow('申請した時間を超えた');
   expect(log.filter(([op]) => op !== 'transaction')).toEqual([]);
+});
+
+// ---------------------------------------------------------------- メールは書き込みが済んでから
+
+describe('お知らせのメールは、書き込みが済んでから（commit のあと）送る', () => {
+  /** トランザクションの終わり（commit）も覚える */
+  const withCommit = () =>
+    m(inTransaction).mockImplementation(async (screen: unknown, tables: readonly string[], work: (w: Writer) => Promise<unknown>) => {
+      const result = await work(fakeWriter(77));
+      log.push(['commit']);
+      return result;
+    });
+  const order = () => log.map(([op]) => op).filter((op) => op === 'commit' || op === 'mail');
+
+  test('申請・承認・却下・取消・勤務表の承認: commit のあとに 1 通。送れたら mailed は true', async () => {
+    withCommit();
+    expect(await submitApply(SESSION, ME, applyDraft({}), FIRST, null, NOW)).toEqual({ applyNo: 901, mailed: true });
+    expect(order()).toEqual(['commit', 'mail']);
+    for (const decide of [approveApply, rejectApply, cancelApply]) {
+      log = [];
+      m(apply.fetchApply).mockResolvedValue(workApply({}));
+      expect(await decide(SESSION, 501, BOSS1, '一言', NOW)).toEqual({ mailed: true });
+      expect(order()).toEqual(['commit', 'mail']);
+    }
+    log = [];
+    m(apply.fetchMonthApply).mockResolvedValue(monthApply());
+    expect(await decideMonth(SESSION, 700, BOSS1, false, '', NOW)).toEqual({ mailed: true });
+    expect(order()).toEqual(['commit', 'mail']);
+  });
+
+  test('メールを送れなくても投げない（書き込みは済んでいる。投げると、入り直した画面が同じ書き込みをもう一度する）。mailed は false', async () => {
+    withCommit();
+    // ログインの切れでも同じ（http の SessionExpiredError）
+    const { SessionExpiredError } = jest.requireActual('../server/http');
+    m(common.sendTimsMail).mockRejectedValueOnce(new Error('送れない')).mockRejectedValueOnce(new SessionExpiredError()).mockRejectedValue(new Error('送れない'));
+    expect(await submitApply(SESSION, ME, applyDraft({}), FIRST, null, NOW)).toEqual({ applyNo: 901, mailed: false });
+    m(apply.fetchApply).mockResolvedValue(workApply({}));
+    expect(await approveApply(SESSION, 501, BOSS1, '', NOW)).toEqual({ mailed: false });
+    expect(await rejectApply(SESSION, 501, BOSS1, '理由', NOW)).toEqual({ mailed: false });
+    m(apply.fetchMonthApply).mockResolvedValue(monthApply());
+    expect(await decideMonth(SESSION, 700, BOSS1, true, '直してください', NOW)).toEqual({ mailed: false });
+    expect(log.filter(([op]) => op === 'commit')).toHaveLength(4);
+  });
+
+  test('承認者のメールアドレスが分からなければ、申請を出さない（書き込みを確定しない）', async () => {
+    withCommit();
+    m(common.fetchTimsPerson).mockResolvedValue(null);
+    await expect(submitApply(SESSION, ME, applyDraft({}), FIRST, null, NOW)).rejects.toThrow('メール送信に失敗しました');
+    expect(order()).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------- 承認・却下・取消

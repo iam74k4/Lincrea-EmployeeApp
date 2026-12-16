@@ -18,7 +18,7 @@ import { Icon } from '../../platform/icons';
 import { recentTitles, rememberTitle } from '../../rooms/recentTitles';
 import { conflictsOf, draftOf, draftProblem, lengthText, madeFrom, rangeText, sameDraft } from '../../rooms/roomRules';
 import { cancelReservation, createReservation, loadRoomDay, updateReservation } from '../../rooms/roomsSource';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import type { GridSelection } from './DayGrid';
 import { shortDay } from './roomParts';
 
@@ -144,7 +144,7 @@ function QuickBookForm({
   onMore: (draft: ReservationDraft) => void;
 }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const { busy, run, guard } = useWrite();
   const [title, setTitle] = useState(editing?.title ?? '');
   // 変えるときは、その予約の種別（移した会議室で選べなければ、その会議室の最初の種別）
@@ -154,7 +154,7 @@ function QuickBookForm({
   const changing = editing !== null;
   useEffect(() => {
     let live = true;
-    void recentTitles(session!.username).then((list) => {
+    void recentTitles(session.username).then((list) => {
       if (!live) return;
       // 変えるときは、いまの件名を出さない
       setRecents(list.filter((t) => t !== editing?.title).slice(0, RECENTS_SHOWN));
@@ -182,13 +182,13 @@ function QuickBookForm({
     }
     const at = bookedOf({ roomId: room.id, date, start: target.start, end: target.end }, rooms);
     if (editing) {
-      if (await run(TITLE, () => updateReservation(session!, editing.id, draft))) {
+      if (await run(TITLE, () => updateReservation(session, editing.id, draft))) {
         onDone({ kind: 'changed', at, before: bookedOf(editing, rooms), id: editing.id, restore: draftOf(editing) });
       } else onFailed();
       return;
     }
-    if (await run(TITLE, () => createReservation(session!, draft))) {
-      void rememberTitle(session!.username, draft.title);
+    if (await run(TITLE, () => createReservation(session, draft))) {
+      void rememberTitle(session.username, draft.title);
       onDone({ kind: 'booked', at });
     } else onFailed();
   };
@@ -282,7 +282,7 @@ const TOAST_TEXT: Record<Done['kind'], { done: string; undone: string; undo: str
  */
 export function DoneToast({ done, bottom, onDone, onChanged }: { done: Done; bottom: number; onDone: () => void; onChanged: () => void }) {
   const c = useColors();
-  const { session } = useSession();
+  const session = useSignedInSession();
   const { busy, run, guard } = useWrite();
   const [undone, setUndone] = useState(false);
   const text = TOAST_TEXT[done.kind];
@@ -303,10 +303,10 @@ export function DoneToast({ done, bottom, onDone, onChanged }: { done: Done; bot
 
   const undo = async () => {
     const ok = await run(TITLE, async () => {
-      if (done.kind === 'changed') return updateReservation(session!, done.id, done.restore);
-      const made = madeFrom(done.at, await loadRoomDay(session!, done.at.roomId, done.at.date));
+      if (done.kind === 'changed') return updateReservation(session, done.id, done.restore);
+      const made = madeFrom(done.at, await loadRoomDay(session, done.at.roomId, done.at.date));
       if (!made) throw new Error('予約が見つかりませんでした。予約一覧から取り消してください。');
-      await cancelReservation(session!, made.id);
+      await cancelReservation(session, made.id);
     });
     if (ok) setUndone(true);
     onChanged();

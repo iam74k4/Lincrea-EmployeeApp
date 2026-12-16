@@ -7,15 +7,15 @@ import { Loaded, Note, Row, Screen, Section, Segmented } from '../../components/
 import { useServerData, useWithSession, failureOf } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
 import { loadHealthHome, loadMarried } from '../../health/healthSource';
-import { useSession } from '../../session/SessionContext';
-import { dateLabel } from '../../components/ui/pickers';
+import { useSignedInSession } from '../../session/SessionContext';
+import { dateLabel } from '../../core/calendar';
 import { usePrivacyScreen } from '../../components/ui/usePrivacyScreen';
 
 export function HealthScreen() {
   usePrivacyScreen('health');
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
-  const home = useServerData((signal) => loadHealthHome(session!, today, { signal }), [session, today]);
+  const home = useServerData((signal) => loadHealthHome(session, today, { signal }), [session, today]);
   const [chosen, setChosen] = useState<string | null>(null);
   const withSession = useWithSession();
   const [checking, setChecking] = useState(false);
@@ -37,7 +37,7 @@ export function HealthScreen() {
             if (checking) return;
             setChecking(true);
             try {
-              const married = await withSession(() => loadMarried(session!, year, today));
+              const married = await withSession(() => loadMarried(session, year, today));
               if (married === null) Alert.alert('配偶者受診登録', 'あなたの健診予約・受診データが登録されていません。\n人事総務本部にご確認ください。');
               else if (!married) Alert.alert('配偶者受診登録', '配偶者情報は設定されておりません。');
               else open('/health/spouse');

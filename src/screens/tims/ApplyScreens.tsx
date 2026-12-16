@@ -7,19 +7,22 @@ import { Keyboard, StyleSheet, View } from 'react-native';
 
 import { approveApply, balanceKindsOf, cancelApply, loadApply, loadBalances, loadCompGrant, loadKinds, loadMyApplies, loadWorkType, rejectApply, submitApplies, submitApply } from '../../apply/applySource';
 import { draftProblem, fieldsOf, formLabel, hm, overtimeSpan, statusRows, type ApplyDraft, type ApplyForm } from '../../apply/applyRules';
-import { loadDayRecord, loadTimsMe } from '../../attendance/timsSource';
+import { loadDayRecord } from '../../attendance/timsSource';
+import { loadTimsMe } from '../../employee/employeeSource';
 import { hhmm, leaveAmount, minutesOf } from '../../attendance/timsRules';
 import { Badge, Button, Empty, Loaded, Note, Row, Screen, Section, Segmented, TextArea } from '../../components/ui/kit';
-import { dateLabel, DateField, MultiDateField, nowMinutes, SelectField, TimeRange } from '../../components/ui/pickers';
-import { useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
+import { DateField, MultiDateField, nowMinutes, SelectField, TimeRange } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
+import { useOpenedDay, useReloadOnFocus, useServerData, useWithSession } from '../../components/ui/useServerData';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
 import { todayString } from '../../core/clock';
 import type { LeaveBalance, TimsPerson } from '../../models/attendance';
 import type { Approver } from '../../models/employee';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { ApplyList, statusTone } from './ApplyList';
 import { ApproverSheet } from './ApproverSheet';
 import { sendBulk, shortDate } from './bulkApply';
+import { doneWithMail, MAIL_NOT_SENT_TO_APPROVER } from './mailNote';
 import { useUnsavedGuard } from '../../components/ui/useUnsavedGuard';
 
 const timeText = (m: number) => (m ? hhmm(m) : '');
@@ -42,18 +45,18 @@ const FILTERS = [
 type Filter = (typeof FILTERS)[number]['key'];
 
 export function ApplyHomeScreen() {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const [filter, setFilter] = useState<Filter>('open');
   const state = useServerData(
     async (signal) => {
-      const me = await loadTimsMe(session!, today, { signal });
+      const me = await loadTimsMe(session, today, { signal });
       const statuses = filter === 'open' ? ['申請中', '却下'] : filter === 'done' ? ['承認済'] : [];
-      return loadMyApplies(session!, me.empNo, statuses, { signal });
+      return loadMyApplies(session, me.empNo, statuses, { signal });
     },
     [session, today, filter],
   );
-  useReloadOnFocus(state.reload);
+  useReloadOnFocus(state.reloadIfStale);
   // 自分の申請は 300 件まで並ぶので、見えている行だけを描く一覧にする（絞り込みは一覧の上）
   return (
     <ApplyList
@@ -78,11 +81,12 @@ export function ApplyHomeScreen() {
 // ---------------------------------------------------------------- 新規申請
 
 export function NewApplyScreen({ form, date }: { form: ApplyForm; date?: string }) {
-  const { session } = useSession();
-  const today = todayString();
+  const session = useSignedInSession();
+  // 開いた日で読む（入力の途中で日付が変わっても、読み直して入力を消さない）
+  const today = useOpenedDay();
   const state = useServerData(
     async (signal) => {
-      const [me, kinds] = await Promise.all([loadTimsMe(session!, today, { signal }), loadKinds(session!, form, { signal })]);
+      const [me, kinds] = await Promise.all([loadTimsMe(session, today, { signal }), loadKinds(session, form, { signal })]);
       return { me, kinds };
     },
     [session, today, form],
@@ -98,9 +102,9 @@ export function NewApplyScreen({ form, date }: { form: ApplyForm; date?: string 
 }
 
 function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string[]; form: ApplyForm; date: string }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const withSession = useWithSession();
-  const { busy, run } = useWrite();
+  const { busy, run, get } = useWrite();
   const [initial] = useState<ApplyDraft>({ form, kind: kinds[0] ?? '', from: date, to: date, transferDate: '', tmFrom: 0, tmTo: 0, reason: '', remarks: '' });
   const [d, setD] = useState<ApplyDraft>(initial);
   // 飛び飛びの日（有給の日単位だけ）。選んだ日ごとに 1 件の申請を出す（submitApplies）
@@ -127,7 +131,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
   useEffect(() => {
     if (!d.from) return;
     const controller = new AbortController();
-    withSession(() => loadWorkType(session!, me, d.from, false, { signal: controller.signal })).then(
+    withSession(() => loadWorkType(session, me, d.from, false, { signal: controller.signal })).then(
       (t) => !controller.signal.aborted && setTypes((x) => ({ ...x, [d.from]: t })),
       () => {},
     );
@@ -137,7 +141,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
     if (!f.transfer || !d.transferDate) return;
     const controller = new AbortController();
     // 休日出勤日は、承認済の振休を考えない勤務体系（ページの getWorkTP(…, true)）
-    withSession(() => loadWorkType(session!, me, d.transferDate, true, { signal: controller.signal })).then(
+    withSession(() => loadWorkType(session, me, d.transferDate, true, { signal: controller.signal })).then(
       (t) => !controller.signal.aborted && setTypes((x) => ({ ...x, [`t${d.transferDate}`]: t })),
       () => {},
     );
@@ -147,7 +151,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
   useEffect(() => {
     if (form !== 'frmApply_zangyo' || !d.from) return;
     const controller = new AbortController();
-    withSession(() => loadDayRecord(session!, me.empNo, d.from, { signal: controller.signal })).then(
+    withSession(() => loadDayRecord(session, me.empNo, d.from, { signal: controller.signal })).then(
       (record) => {
         if (controller.signal.aborted) return;
         const span = record ? overtimeSpan(record) : null;
@@ -169,7 +173,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
     if (kinds4.length === 0) return;
     const controller = new AbortController();
     const { signal } = controller;
-    withSession(() => loadBalances(session!, me, kinds4, base, { signal })).then(
+    withSession(() => loadBalances(session, me, kinds4, base, { signal })).then(
       (b) => !signal.aborted && setBalances(b),
       () => !signal.aborted && setBalances(null),
     );
@@ -179,7 +183,7 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
   useEffect(() => {
     if (form !== 'frmApply_daikyu') return;
     const controller = new AbortController();
-    withSession(() => loadCompGrant(session!, me.empNo, d.from || today, { signal: controller.signal })).then(
+    withSession(() => loadCompGrant(session, me.empNo, d.from || today, { signal: controller.signal })).then(
       (x) => !controller.signal.aborted && setComp(x),
       () => !controller.signal.aborted && setComp(null),
     );
@@ -191,20 +195,18 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
       if (multi) {
         // 1 日を 1 件の申請にして、日の順に出す（理由・備考・承認者は全部の日で同じ）
         const drafts = days.map((day): ApplyDraft => ({ ...d, from: day, to: day }));
-        const done = await sendBulk(run, formLabel(form), days, (results) => submitApplies(session!, me, drafts, first, second, results), () => setSheet(false));
+        const done = await sendBulk(run, formLabel(form), days, (results) => submitApplies(session, me, drafts, first, second, results), () => setSheet(false));
         // 1 日でも出せたら申請の一覧へ戻る。全部だめなら、直せるようにこの画面に残る
         if (done) leave();
         return;
       }
-      const ok = await run(formLabel(form), async () => {
-        await submitApply(session!, me, d, first, second);
-      });
-      if (!ok) return;
+      const sent = await get(formLabel(form), () => submitApply(session, me, d, first, second));
+      if (!sent) return;
       setSheet(false);
-      await notify('申請しました', '承認までお待ちください');
+      await notify('申請しました', sent.mailed ? '承認までお待ちください' : MAIL_NOT_SENT_TO_APPROVER);
       leave();
     },
-    [run, form, session, me, d, leave, multi, days],
+    [run, get, form, session, me, d, leave, multi, days],
   );
 
   // 日の欄の名前。終わりの日がある申請は「開始日」「終了日」と対にする（時刻の「開始」「終了」と同じ言い方）
@@ -313,12 +315,13 @@ function NewApplyForm({ me, kinds, form, date }: { me: TimsPerson; kinds: string
 // ---------------------------------------------------------------- 申請の詳細
 
 export function ApplyDetailScreen({ applyNo }: { applyNo: number }) {
-  const { session } = useSession();
-  const today = todayString();
+  const session = useSignedInSession();
+  // 開いた日で読む（コメントを入れている途中で日付が変わっても、読み直して消さない）
+  const today = useOpenedDay();
   const state = useServerData(
     async (signal) => {
-      const me = await loadTimsMe(session!, today, { signal });
-      return { me, detail: await loadApply(session!, applyNo, me, { signal }) };
+      const me = await loadTimsMe(session, today, { signal });
+      return { me, detail: await loadApply(session, applyNo, me, { signal }) };
     },
     [session, today, applyNo],
   );
@@ -332,8 +335,8 @@ export function ApplyDetailScreen({ applyNo }: { applyNo: number }) {
 }
 
 function ApplyDetail({ me, detail }: { me: TimsPerson; detail: NonNullable<Awaited<ReturnType<typeof loadApply>>> }) {
-  const { session } = useSession();
-  const { busy, run, guard } = useWrite();
+  const session = useSignedInSession();
+  const { busy, get, guard } = useWrite();
   const [comment, setComment] = useState('');
   const a = detail.apply;
   const { approve, reject, cancel } = detail.actions;
@@ -348,9 +351,10 @@ function ApplyDetail({ me, detail }: { me: TimsPerson; detail: NonNullable<Await
     const message = kind === '取消' ? '申請を取消します。よろしいですか？\n取り消した申請は元に戻せません' : `申請を${kind}します。よろしいですか？`;
     if (!(await confirm(`${a.kind}申請`, message, kind, kind !== '承認'))) return;
     const work = kind === '承認' ? approveApply : kind === '却下' ? rejectApply : cancelApply;
-    const ok = await run(`${a.kind}申請`, () => work(session!, a.applyNo, me, comment));
-    if (!ok) return;
-    await notify(`${a.kind}申請`, kind === '取消' ? '申請を取り消しました' : kind === '却下' ? '申請を却下しました' : '承認しました');
+    const decided = await get(`${a.kind}申請`, () => work(session, a.applyNo, me, comment));
+    if (!decided) return;
+    const done = kind === '取消' ? '申請を取り消しました' : kind === '却下' ? '申請を却下しました' : '承認しました';
+    await notify(`${a.kind}申請`, doneWithMail(done, decided.mailed));
     router.back();
   };
 

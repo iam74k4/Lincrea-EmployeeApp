@@ -202,6 +202,27 @@ describe('勤務表（月）', () => {
     expect(days[1].label).toContain('未登録');
     expect(days[4].offDay).toBe(true); // 12/5 土
   });
+  test('未登録の日（unregistered）は、文でなく日の状態で決まる', () => {
+    const days = calendarDaysOf({
+      month: '2026-12',
+      empClass: '一般',
+      retireDate: '2026-12-25',
+      companyHolidays: NO_HOLIDAYS,
+      specials: [{ from: '2026-12-21', to: '2026-12-22', workType: '休職' }],
+      records: [record('2026-12-01')],
+      applies: [],
+      // 12/12（土）に振出、12/14（月）に振休
+      furiApplies: [apply({ kind: '振休', from: '2026-12-14', transferDate: '2026-12-12' })],
+      lsmartHolidays: new Set(),
+    });
+    const at = (day: number) => days[day - 1];
+    expect(at(1).unregistered).toBe(false); // 登録した平日
+    expect(at(2).unregistered).toBe(true); // 未登録の平日
+    expect(at(5).unregistered).toBe(false); // 土曜
+    expect(at(12)).toMatchObject({ unregistered: true, offDay: true, label: '未登録（振出）' }); // 休日の振出で、まだ登録していない
+    expect(at(21)).toMatchObject({ unregistered: false, label: '休職' });
+    expect(at(28)).toMatchObject({ unregistered: false, label: '退職' });
+  });
   test('月の集計', () => {
     const t = monthTotalsOf([record('2026-12-01'), record('2026-12-02', { leave1: '有休', start: 0, end: 0, workMinutes: 0, overMinutes: 0 })]);
     expect(t.workDays).toBe(1);

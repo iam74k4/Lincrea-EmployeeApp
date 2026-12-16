@@ -10,7 +10,7 @@
 // 審査用のデモは、見本だけを変える（サーバーには何も送らない）。
 // 社員を選ぶときのかなは、EZCraft（勤怠 TiMS）の社員の表から、社員番号で引く（L-Connec+ の社員の一覧には、かながない）。
 // 被配分者をまとめて選ぶ組織（本部・ブロック・チーム）も、EZCraft（勤怠 TiMS）の組織の木と社員の所属から作る。
-import { loadTimsMe, NotInTimsError } from '../attendance/timsSource';
+import { loadTimsMe, NotInTimsError } from '../employee/employeeSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import {
@@ -48,13 +48,12 @@ import type {
   VoucherTransfer,
   VoucherUnit,
 } from '../models/vouchers';
-import { clearCookies } from '../platform/cookies';
 import { openFile, readBytes, saveIncomingBytes } from '../platform/files';
 import type { PickedPhoto } from '../platform/photos';
 import { fetchEmployeeRanks } from '../server/ezcraft/ranks';
 import { fetchOrgUnits } from '../server/ezcraft/tims/orgUnits';
 import { fetchEmployeeReadings } from '../server/ezcraft/tims/readings';
-import { serverFetch } from '../server/http';
+import { serverFetch, SignInDeclinedError } from '../server/http';
 import { bindAccount, finishSignIn, isCallback, isSignInFrame, isSignInPage, keepSignIn, LConnectSignInRequiredError, signedInOwner, signOut, startSignIn, withEmailHint } from '../server/lconnect/client';
 import { forgetAwsKeys, putReceipt, receiptUrl } from '../server/lconnect/receipts';
 import {
@@ -74,8 +73,9 @@ import {
   sendTransfer,
 } from '../server/lconnect/vouchers';
 import { searchPeople, searchUnits, type UnitFound } from './peopleSearch';
-import { asksOnline, needsDateReason, needsSoloReason } from './voucherRules';
+import { asksOnline, judgmentProblem, needsDateReason, needsSoloReason, transferProblem } from './voucherRules';
 import { requestVouchersSignIn, settleVouchersSignIn, vouchersSignInSettled } from './vouchersSignIn';
+import type { LinkedAccount } from '../session/linkedAccounts';
 
 type Options = { signal?: AbortSignal };
 
@@ -119,7 +119,7 @@ export async function loadApprovals(session: Session, decided: boolean, options:
 }
 
 /**
- * 履歴の続き（offset はいま出している件数。Web 版と同じく、0 件が返ったら終わり）。
+ * 履歴の続き（offset は続きの位置。useMoreItems の nextOffset。0 件が返ったら終わり）。
  * 審査用のデモは、はじめの 1 回で全部を出している
  */
 export async function loadMoreHistory(session: Session, offset: number): Promise<VoucherHistory[]> {
@@ -269,6 +269,9 @@ export async function loadVoucherRanks(session: Session, ids: readonly string[])
 
 /** 金券をわたす（lots は入力の画面に出した並び。金額はこの並び） */
 export async function giveVouchers(session: Session, draft: TransferDraft, lots: readonly VoucherLot[]): Promise<void> {
+  // 画面が先に確かめて文を出すが、ここでもう一度確かめる（画面でない入口から呼ばれても、確かめを通らない受け渡しを送らない）
+  const problem = transferProblem(draft, lots);
+  if (problem) throw new Error(problem);
   if (session.demo) return demoGive(draft, lots);
   await signedIn(session, () => sendTransfer(draft, lots));
 }
@@ -282,6 +285,8 @@ export async function submitApply(session: Session, draft: ApplyDraft): Promise<
 
 /** 申請を判定する（承認・差し戻し） */
 export async function judgeApply(session: Session, id: string, judgment: Judgment, comment: string): Promise<void> {
+  const problem = judgmentProblem(judgment, comment);
+  if (problem) throw new Error(problem);
   if (session.demo) return demoJudge(id, judgment, comment);
   await signedIn(session, () => sendJudgment(id, judgment, comment));
 }
@@ -330,7 +335,7 @@ export async function openReceiptFile(session: Session, receipt: Extract<Receipt
 
 // ---- サインイン ----
 
-/** 読み込みでサインインのシートを閉じたときの文（画面は、この文の失敗に「サインイン」の押し手を出す） */
+/** サインインのシートを閉じたときの文（SignInDeclinedError で投げる。画面は、その種類の失敗に「サインイン」の押し手を出す） */
 export const VOUCHERS_SIGN_IN_NEEDED = 'L-Connec+ へのサインインが必要です。';
 
 /** サインインしたのが、EZCraft にログインしている人と別の人だった */
@@ -348,7 +353,7 @@ async function signedIn<T>(session: Session, work: () => Promise<T>, { sheet = t
   } catch (e) {
     if (!(e instanceof LConnectSignInRequiredError)) throw e;
     if (!sheet) throw new LConnectSignInRequiredError(SEARCH_SIGN_IN_NEEDED);
-    if ((await requestVouchersSignIn()) !== 'ok') throw new LConnectSignInRequiredError(VOUCHERS_SIGN_IN_NEEDED);
+    if ((await requestVouchersSignIn()) !== 'ok') throw new SignInDeclinedError(VOUCHERS_SIGN_IN_NEEDED);
     return work();
   }
 }
@@ -410,6 +415,8 @@ export async function expectedEmail(session: Session): Promise<string> {
  * 勤怠の社員の表を読めなかったときは、比べずに残すことはせず、取り消して投げる
  */
 export async function finishVouchersSignIn(session: Session, url: string): Promise<void> {
+  // 審査用のデモでは、サインインのシートは出ない（読み書きはすべて見本）。万一呼ばれても、L-Connec+ には何も送らない
+  if (session.demo) throw new Error('審査用のデモでは、L-Connec+ にサインインしません。');
   await bindAccount(session.username);
   await finishSignIn(session.username, url);
   forgetMyself();
@@ -431,29 +438,37 @@ export async function finishVouchersSignIn(session: Session, url: string): Promi
 }
 
 /**
- * EZCraft からログアウトしたとき（src/session/SessionContext.tsx の signOut）: 覚えていた自分と社員のかな・等級・組織を忘れ、出していたシートを閉じる。
- * 使う人がログアウトしたときは、L-Connec+ からもサインアウトする（更新用のトークンを取り消して消す。Cognito と Microsoft の画面の
- * クッキーは、会議室予約のログアウトと一緒に、端末のクッキーごと消える）。ログインが切れて戻るときは残す（同じ人が入り直したら使う）
+ * EZCraft からログアウトしたとき（src/session/linkedAccounts.ts の signOutAccounts）: 覚えていた自分と社員のかな・等級・組織を忘れ、
+ * 出していたシートを閉じる。使う人がログアウトしたときは、L-Connec+ からもサインアウトする（更新用のトークンを取り消して消す。
+ * Cognito と Microsoft の画面のクッキーは、そのあと session/ が端末のクッキーごと消す）。ログインが切れて戻るときは残す（同じ人が入り直したら使う）
  */
-export function forgetVouchers(options: { byUser: boolean }): void {
+export async function forgetVouchers(options: { byUser: boolean }): Promise<void> {
   settleVouchersSignIn('cancel');
   readings = null;
   ranks = null;
   units = null;
   forgetMyself();
   forgetAwsKeys();
-  if (options.byUser) void signOut();
+  if (options.byUser) await signOut();
 }
 
 /**
- * アプリにログインする前に呼ぶ（src/session/SessionContext.tsx の prepareLogin）。この端末の L-Connec+ のサインインが別の人のもの
- * （ログアウトせずにログインが切れた）なら、取り消して消し、端末のクッキー（Cognito と Microsoft のサインインの記録）もすべて消す
+ * アプリにログインする前（src/session/linkedAccounts.ts の prepareAccounts）。この端末の L-Connec+ のサインインが別の人のもの
+ * （ログアウトせずにログインが切れた）なら、取り消して消し、端末のクッキー（Cognito と Microsoft のサインインの記録）もすべて消してもらう
  */
-export async function vouchersBeforeLogin(username: string): Promise<void> {
+async function vouchersBeforeLogin(username: string): Promise<boolean> {
   const owner = await signedInOwner();
-  if (owner === null || owner === username) return;
+  if (owner === null || owner === username) return false;
   forgetMyself();
   forgetAwsKeys();
   await signOut();
-  await clearCookies();
+  return true;
 }
+
+/** アプリのログイン・ログアウトに合わせた、L-Connec+ のサインインの始末（つなぐのは app/_layout.tsx） */
+export const vouchersAccount: LinkedAccount = {
+  beforeLogin: vouchersBeforeLogin,
+  signOut: (byUser) => forgetVouchers({ byUser }),
+  // 更新用のトークンは signOut で消してある（端末のクッキーには残らない）
+  cookiesCleared: async () => {},
+};

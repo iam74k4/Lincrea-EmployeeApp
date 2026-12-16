@@ -10,13 +10,13 @@ import { loadKosuView, saveKosuView, type KosuView } from '../../attendance/kosu
 import { hm } from '../../attendance/timsRules';
 import { loadMonthWork } from '../../attendance/timsSource';
 import { Empty, Loaded, Screen, Section, Segmented } from '../../components/ui/kit';
-import { dateLabel } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { todayString } from '../../core/clock';
 import { useColors, type Colors } from '../../core/theme';
 import type { MonthWork } from '../../models/attendance';
 import { Icon } from '../../platform/icons';
-import { useSession } from '../../session/SessionContext';
+import { useSignedInSession } from '../../session/SessionContext';
 import { MonthBar } from './MonthBar';
 
 const VIEWS = [
@@ -27,7 +27,7 @@ const VIEWS = [
 const time = (m: number) => hm(m) || '0:00';
 
 export function KosuScreen({ month, onMonthChange }: { month: string; onMonthChange: (month: string) => void }) {
-  const { session } = useSession();
+  const session = useSignedInSession();
   const today = todayString();
   const [view, setView] = useState<KosuView>('project');
   // 覚えた見方は、読み終える前に押して選んだときは使わない
@@ -39,8 +39,8 @@ export function KosuScreen({ month, onMonthChange }: { month: string; onMonthCha
       active = false;
     };
   }, []);
-  const state = useServerData((signal) => loadMonthWork(session!, month, today, { signal }), [session, month, today]);
-  useReloadOnFocus(state.reload);
+  const state = useServerData((signal) => loadMonthWork(session, month, today, { signal }), [session, month, today]);
+  useReloadOnFocus(state.reloadIfStale);
   const pick = (v: KosuView) => {
     picked.current = true;
     setView(v);

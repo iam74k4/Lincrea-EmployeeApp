@@ -1,19 +1,19 @@
 // 金券の画面で共通に使う部品: 見本の知らせ・サインインが要るときの表示・状態のしるし・履歴と承認の行・金額の見出し・
 // 申請の中身・領収書・社員を選ぶ欄の行・画面を開く道。
 import { router } from 'expo-router';
-import { Children, memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Children, memo, type ReactNode, useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Badge, Button, Loaded, Note, Row, Section } from '../../components/ui/kit';
-import { dateLabel, type Found, type FoundOne } from '../../components/ui/pickers';
-import type { LoadFailure } from '../../components/ui/useServerData';
+import { Badge, Loaded, Note, Row, Section, type LoadedProps } from '../../components/ui/kit';
+import { type Found, type FoundOne } from '../../components/ui/pickers';
+import { dateLabel } from '../../core/calendar';
 import { sizes, useColors } from '../../core/theme';
 import type { ApplyStatus, ApprovalItem, Receipt, VoucherApply, VoucherHistory, VoucherPerson, VoucherTransfer } from '../../models/vouchers';
 import { Icon } from '../../platform/icons';
 import { useSession } from '../../session/SessionContext';
 import type { UnitFound } from '../../vouchers/peopleSearch';
 import { dayOf, isIncrease, judgmentTone, KIND_LABEL, peopleLabel, signedYen, statusTone, timeOf, yen } from '../../vouchers/voucherRules';
-import { receiptImageUri, usesSampleVouchers, VOUCHERS_SIGN_IN_NEEDED } from '../../vouchers/vouchersSource';
+import { receiptImageUri, usesSampleVouchers } from '../../vouchers/vouchersSource';
 
 /** 社員を探す欄のヒント */
 export const PEOPLE_HINT = '名前・かな・社員番号・部署で探す';
@@ -45,45 +45,6 @@ export function foundUnits(units: readonly UnitFound[], typed: boolean): Found<V
   }));
 }
 
-/**
- * 一覧の続き（履歴・承認）。下まで送ったら loadNext を呼ぶ。Web 版と同じく、いま出している件数を offset にして読み、
- * 同じ id は重ねず、0 件が返ったら終わり。first（はじめの 1 回ぶん）が読み直されたら、続きも捨てる。
- * 続きを読めなかったときは、知らせずに、次に下まで送ったときに読み直す
- */
-export function useMoreItems<T extends { id: string }>(first: readonly T[] | null, loadMore: (offset: number) => Promise<T[]>) {
-  const [more, setMore] = useState<{ of: readonly T[] | null; items: T[]; done: boolean }>({ of: null, items: [], done: false });
-  const [loading, setLoading] = useState(false);
-  const busy = useRef(false);
-  const current = more.of === first ? more : { of: first, items: [], done: false };
-  const seen = new Set<string>();
-  const items: T[] = [];
-  for (const item of first ? [...first, ...current.items] : []) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    items.push(item);
-  }
-  const offset = items.length;
-  const done = current.done;
-  const loadNext = useCallback(async () => {
-    if (!first || busy.current || done) return;
-    busy.current = true;
-    setLoading(true);
-    try {
-      const got = await loadMore(offset);
-      setMore((m) => {
-        const base = m.of === first ? m : { of: first, items: [], done: false };
-        return { of: first, items: [...base.items, ...got], done: got.length === 0 };
-      });
-    } catch {
-      // 次に下まで送ったときに読み直す
-    } finally {
-      busy.current = false;
-      setLoading(false);
-    }
-  }, [first, loadMore, offset, done]);
-  return { items, loadNext, loadingMore: loading };
-}
-
 export function openApply(id: string) {
   router.push({ pathname: '/vouchers/apply', params: { id } });
 }
@@ -113,40 +74,9 @@ export function VouchersNote() {
   return <Note text="サンプルデータを表示しています。L-Connec+ とは連携していません（金券の受け渡し・申請・判定はこの端末内のみに反映されます）。" />;
 }
 
-/**
- * 読み込み中・読めなかったときの表示（Loaded と同じ）。L-Connec+ へのサインインのシートを閉じて読めなかったときは、
- * 「いま使えません」ではなく、サインインが要ることと「サインイン」の押し手を出す（押すと読み直し、シートが開く）。会議室予約と同じ
- */
-export function VouchersLoaded<T>({
-  data,
-  failure,
-  loading,
-  onRetry,
-  children,
-}: {
-  data: T | null;
-  failure: LoadFailure | null;
-  loading: boolean;
-  onRetry: () => void;
-  children: (data: T) => ReactNode;
-}) {
-  const c = useColors();
-  if (data === null && failure?.message === VOUCHERS_SIGN_IN_NEEDED) {
-    return (
-      <View style={styles.signIn}>
-        <Text style={[styles.signInTitle, { color: c.text }]} accessibilityRole="header">
-          サインインが必要です
-        </Text>
-        <Text style={[styles.signInText, { color: c.textSecondary }]}>金券を利用するには、L-Connec+ へのサインインが必要です。</Text>
-        <Button title="サインイン" onPress={onRetry} />
-      </View>
-    );
-  }
-  return (
-    <Loaded data={data} failure={failure} loading={loading} onRetry={onRetry}>
-      {children}
-    </Loaded>
-  );
+/** 読み込み中・読めなかったときの表示（Loaded）。サインインのシートを閉じて読めなかったときは、サインインが要ることを出す */
+export function VouchersLoaded<T>(props: LoadedProps<T>) {
+  return <Loaded {...props} signIn="金券を利用するには、L-Connec+ へのサインインが必要です。" />;
 }
 
 export function StatusBadge({ status }: { status: ApplyStatus }) {
@@ -472,8 +402,5 @@ const styles = StyleSheet.create({
   pressedText: { opacity: 0.5 },
   pair: { flexDirection: 'row', gap: 10 },
   // 会議室予約のサインインの表示（src/screens/rooms/roomParts.tsx）と同じ
-  signIn: { paddingHorizontal: 16, paddingVertical: 40, gap: 12 },
-  signInTitle: { fontSize: 20, fontWeight: '600', textAlign: 'center' },
-  signInText: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
   pairItem: { flex: 1 },
 });

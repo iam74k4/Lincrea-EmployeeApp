@@ -31,14 +31,21 @@ sequenceDiagram
     Src-->>W: models/ の型（決まりで組み立てた物）
   end
   W-->>H: data
-  H-->>S: { data, loading, refreshing, failure, reload, refresh, setData }
+  H-->>S: { data, loading, refreshing, failure, reload, reloadIfStale, refresh, setData }
 ```
 
 - **deps が変わったら**（月や絞り込みを変えた）前の結果を消して読む。前の月の数字を、新しい月の見出しの下に出さない。
-- **`reload`**（画面に戻ったとき。`useReloadOnFocus`）と **`refresh`**（下に引いたとき）は、前の結果を出したまま読み直す。
+- **`reload`**（書いたあとなど）と **`refresh`**（下に引いたとき）は、前の結果を出したまま読み直す。
   読み直しが失敗したら、前の結果を残したまま `failure` を出す。
+- **画面に戻ったとき**（`useReloadOnFocus` に `reloadIfStale` を渡す）は、古くなっているときだけ読み直す:
+  読んだあとで、この端末から何か書いた（`useWrite` が書くたびに `noteWrite` で数える。失敗した・書けたか分からない書き込みも数える）・
+  読んでから 60 秒たった（`FRESH_MS`。ほかの人の申請・予約が入っているかもしれない）・前の読み込みが失敗した、のどれか（`needsReload`）。
+  詳細を見て戻るだけでは読み直さない。
 - 読み直すと、前の読み込みは止める（`AbortSignal`）。止めたものの結果は画面に出さない。
-- 勤怠の下のタブのように、隠れている画面は読み直さず、見えたときに読み直す（`ScreenVisible`）。
+- 勤怠・会議室予約の下のタブのように、隠れている画面は読まない（`ScreenVisible`）。隠れているあいだに deps が変わったら（月を変えた）、
+  前の結果を消すだけにして、見えたときに読む。見えたときの読み直しも、上の「古くなっているときだけ」。
+- 読み込みの deps に入れる「今日」は、画面を開いた日にする（`useOpenedDay`）。入力のある画面で、日本の日付が変わったとたんに
+  読み直して入力を消さないため（日の登録・残業の一括申請・新規申請・申請の詳細・健康診断の入力）。
 
 ### 失敗の種類と画面での出し方
 
@@ -48,7 +55,8 @@ sequenceDiagram
 | `SessionExpiredError` | EZCraft のログインが切れた | その場で入り直す（下の「ログインが切れたとき」）。ログアウトしたときは何も出さない（ログイン画面へ戻る） |
 | `Error(LOGIN_NEEDED)`・`Error(STILL_EXPIRED)` | 入り直しのシートを閉じた・入り直したのにまた切れていた | 「いま使えません」・その文・「読み直す」（もう一度読むと、また入り直しを聞く） |
 | `ServerError`・`ShapeError`・`TooManyRowsError`（EZCraft）、`CoCoToruError`・`CoCoToruShapeError`、`LConnectError`・`LConnectShapeError` | サーバーが断った・返事の形が違った・件数の上限で切られた | 「いま使えません」・その文・「読み直す」（`failure.kind === 'server'`）。サーバーの文（SQL の誤りなど）は出さない |
-| `SignInRequiredError`（CoCoToru）・`LConnectSignInRequiredError` | CoCoToru・L-Connec+ にサインインしていない | サインインのシートを出して待ち、できたら一度だけ読み直す。閉じたら「サインインが必要です」と「サインイン」の押し手（`RoomsLoaded`・`VouchersLoaded`） |
+| `SignInRequiredError`（CoCoToru）・`LConnectSignInRequiredError` | CoCoToru・L-Connec+ にサインインしていない | サインインのシートを出して待ち、できたら一度だけ読み直す（`roomsSource`・`vouchersSource` の中で受ける） |
+| `SignInDeclinedError`（`server/http.ts`） | 読み込みの途中で出したサインインのシートを閉じた | 「サインインが必要です」と「サインイン」の押し手（`RoomsLoaded`・`VouchersLoaded`。`failure.kind === 'signIn'`。文の一致では見分けない） |
 | `CanceledError` | 呼んだ側が止めた | 出さない |
 
 文は `describeError`（`server/http.ts`）がそろえる。英語の通信の誤り（「Network request failed」など）はそのまま出さない。
@@ -57,6 +65,7 @@ sequenceDiagram
 ## 書き込みの流れ
 
 登録・申請・取消などは `useWrite` でそろえる: 確かめる → 書く（ログインが切れていたら入り直して一度だけ）→ 知らせる。
+書いた結果を知らせに使うとき（メールを送れたか・何件できたか）は、`run` の代わりに結果を返す `get` を使う（失敗は同じように知らせて `undefined`）。
 
 ```mermaid
 sequenceDiagram
@@ -88,8 +97,9 @@ sequenceDiagram
 ```
 
 - **送り直さない。** 送ったあとに通信が切れたら、相手が受け付けたか分からない。2 回書くおそれがあるので、送り直さずに読み直してもらう。
-  - EZCraft: `commit` の返事が来なければ `WriteUnknownError`（`server/ezcraft/session/write.ts`）。
-  - L-Connec+: 送り始めてから切れた・アプリの待ちすぎ・API Gateway の 504 は `LConnectUnsureError`。受け付けた返事（2xx）の本文が途中で切れたら、書けたものとする。
+  - EZCraft: `commit` の返事が分からなければ（返事が来ない・サーバーの側の失敗・読めない返事）`WriteUnknownError`（`server/ezcraft/session/write.ts`）。
+  - L-Connec+: 送り始めてから切れた・アプリの待ちすぎ・API Gateway の 504・L-Connec+ の断りの文がないサーバーの側の失敗（500・502・503 …）は `LConnectUnsureError`。
+    受け付けた返事（2xx）は、本文が途中で切れても、JSON でなくても、書けたものとする（失敗にすると、送り直して二重になる）。
 - **ログインの切れで送り直すのはよい。** EZCraft・CoCoToru・L-Connec+（API Gateway の 401）は、ログインが切れているとき最初の通信で断り、何も書かないので、入り直してから一度だけ送り直す。
 - 入力の確かめの順と文は、Web 版のページと同じ（`apply/applyRules.ts`・`vouchers/voucherRules.ts`・`rooms/roomRules.ts` など）。
 - 書きかけの画面を閉じようとしたら確かめる（`useUnsavedGuard`。[screens.md](screens.md#共通の決まり)）。
@@ -220,17 +230,19 @@ sequenceDiagram
     T->>E: rollBack
   else
     T->>E: commit
+    Src->>E: 知らせのメール（申請・承認など。書き込みが済んでから）
   end
-  Src->>E: 知らせのメール（申請・承認など）
 ```
 
 - 書く行は、表の定義にある列だけに絞って送る（ページの Db と同じ）。where のない更新・削除は投げる（全部の行を書き換えない）。
 - 1 つの操作は 1 つのトランザクションにまとめる（ページはまとめていない所がある）。
-- 知らせのメールの扱いは操作ごとに違う:
-  - 勤怠の各種申請（7 種類）とその承認・却下・取消: 承認依頼などのメールが送れなければ、書き込みを戻す（`apply/applySource.ts`）。
-  - 勤務表の承認・却下（1 か月ずつ）: メールが送れなければ、書き込みを戻す（`approval/approvalSource.ts` の `decideMonth`）。
-  - 勤務表の申請・一括承認: 書き込みは戻さず、「メールを送れませんでした」と知らせる（ページと同じ。`attendance/timsSource.ts`・`approval/approvalSource.ts`）。
+- 知らせのメールは、どの操作も、書き込みが済んでから（commit のあとで）送る。宛先と文はトランザクションの中で作り（宛先のメールアドレスが分からなければ、そこで止めて書き込みを戻す）、送るのはあとにする。
+  ページは commit の前に送る所があり、そこで commit が失敗すると、ない申請のメールが届く。アプリはそうしない。
+  - 送れなくても、書き込みは戻さない。取り先は投げずに「送れたか」を返し（`mailed`・`unsentMails`）、画面が「…しました。ただし、…メールを送れませんでした。」と知らせる。
+    送るところで投げない理由: 書き込みはもう戻せず、ログインの切れなどを投げると、入り直した画面が同じ書き込みをもう一度してしまう（`sendAfterCommit`。`apply/applySource.ts`）。
+  - 勤怠の各種申請（7 種類）とその承認・却下・取消（`apply/applySource.ts`）、勤務表の承認・却下・一括承認（`approval/approvalSource.ts`）、勤務表の申請（`attendance/timsSource.ts`）が、この形。
   - 健康診断: メールが送れなくても登録は済んだものとする（ページと同じ。`health/healthSource.ts`）。
+- 申請を 1 段承認する書き込み（承認の列・振休なら勤務表の直し）は、1 件ずつの承認と一括承認で同じ関数を使う（`approveStep`。`apply/applySource.ts`）。
 - 書く物（表・順・行・条件）とメールは [src/\_\_tests\_\_/timsWrites-test.ts](../src/__tests__/timsWrites-test.ts) のスナップショットで見張る。
 
 ### 給与・賞与明細と住民税の通知書
@@ -348,7 +360,7 @@ sequenceDiagram
 - 読む（GET）・書く（POST・PUT）は、401 なら一度だけ ID トークンを替えて送り直す（401 は API Gateway が手前で断ったもので、L-Connec+ はまだ何もしていない）。
 - L-Connec+ が断ったときは、Web 版と同じく返事の文を出す（日本語のときだけ）。
 - 書き込みの口と本文は Web 版と同じ（`POST /money-ticket/transfer`・`POST /money-ticket/apply`・`PUT /money-ticket/apply/<id>/judgment`。本文の組み立ては [src/server/lconnect/vouchers.ts](../src/server/lconnect/vouchers.ts) の `transferBodyOf`・`applyBodyOf`）。
-- 履歴と承認の一覧は、下まで送ると、いま出している件数を `offset` にして続きを読む（`useMoreItems`）。
+- 履歴と承認の一覧は、下まで送ると続きを読む（`useMoreItems`）。続きの位置（`offset`）は、出している行のいちばん先の、L-Connec+ の一覧での位置（行の `next`。アプリが出さない行も数える）。[features/vouchers.md](features/vouchers.md#一覧の続き)
 
 ### 領収書（S3）
 
@@ -360,13 +372,13 @@ sequenceDiagram
   participant R as server/lconnect/receipts.ts
   participant ID as Cognito ID プール
   participant S3 as S3（領収書の置き場）
-  S->>P: 写真を撮る・選ぶ（JPEG にして受け取る）
+  S->>P: 写真を撮る・選ぶ（JPEG にして受け取り、大きければ縮める）
   S->>R: putReceipt(バイト列)
   R->>ID: ID トークン → 一時的な AWS の鍵（メモリだけ。切れる前にもらい直す）
   R->>S3: PUT public/<英数字 16 字>.jpg（SigV4 の署名）
   S3-->>R: 200
   R-->>S: 置いた名前（申請にはこの名前だけを送る）
-  Note over S,S3: 見るときは 15 分だけ使える署名付き URL を作る。<br/>開くときは決まった名前（領収書.jpg など）で端末のプレビューへ
+  Note over S,S3: 見るときは 15 分だけ使える署名付き URL を作る（10 分は同じ URL を使い回す）。<br/>開くときは決まった名前（領収書.jpg など）で端末のプレビューへ
 ```
 
 SigV4 の署名は自前で書き、AWS の説明の例と RFC 4231 でテストしている（`src/__tests__/lconnect-write-test.ts`）。
@@ -390,17 +402,21 @@ App Review と TestFlight の外部テストのために、EZCraft のアカウ�
 ```mermaid
 flowchart LR
   login["ログイン画面で<br/>DEMO_USERNAME / DEMO_PASSWORD"] --> session["session.demo = true<br/>（demo.active を覚える）"]
-  session --> apps["マイアプリ = DEMO_APPS"]
+  session --> apps["マイアプリ = DEMO_APPS<br/>（myAppsSource.ts が返す）"]
   apps --> src["各 *Source.ts"]
   src -->|"if (session.demo)"| demo["src/demo/ の見本<br/>（書き込みは見本だけを変える）"]
   src -.->|"呼ばない"| server["server/"]
 ```
 
 - デモのあいだは、ログイン・一覧・読み・書き・ログアウトのどれもサーバーに送らない。起動したときも、サーバーに確かめずにデモで始める。
+  マイアプリの一覧（`myApps/myAppsSource.ts`）とログアウト（`session/sessionSource.ts` の `endServerLogin`）も、ほかの機能と同じく、取り先がデモかどうかで分ける（画面は分けない）。
 - ログインが切れることはない（`reauthenticate` はすぐ `ok`）。明細のパスワードは聞かない。見た記録は書かない。
 - 金券の精算申請の領収書は、写真を聞かずに、描いた見本の領収書を足す（金額は金券使用額より少し多い額。S3 には送らない）。
 - 新しい画面を足したら、その `*Source.ts` もデモのときに見本を返すようにする。
   `src/__tests__/demo-test.ts` は、デモのマイアプリに RN の画面のあるアプリがすべて出ること（審査で全部の画面を見られること）を確かめる。
+  `src/__tests__/demoNoServer-test.ts` は、`*Source.ts` の、`session` を受け取る公開の関数をすべて（型の解析で拾う）デモのセッションで呼び、
+  `server/` の関数を一つも呼ばないことを確かめる（デモの分かれ道を書き忘れると、呼んだ関数の名前と一緒に落ちる）。
+  画面からはたどり着かないサインインの関数（`startRoomsSignIn`・`confirmRoomsSignIn`・`finishVouchersSignIn`）も、デモなら何も送らずに失敗する。
 
 ## 端末に残すもの
 
@@ -435,17 +451,17 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  subgraph out["使う人がログアウトを押す（SessionContext.signOut byUser）"]
+  subgraph out["使う人がログアウトを押す（SessionContext.signOut byUser → linkedAccounts.signOutAccounts）"]
     o1["メモリのトークン・CSRF の札・表の定義を捨てる"] --> o2["明細を閉じる・受け取ったファイルを消す"]
     o2 --> o3["勤怠登録の通知の予約と控え・マイアプリの控えを消す"]
     o3 --> o4["明細のパスワードを消す（Face ID のログインの鍵は残す）"]
     o4 --> o5["CoCoToru・Microsoft からログアウトし、確かめる"]
     o5 --> o6["L-Connec+ の更新用のトークンを取り消して消す"]
-    o6 --> o7["端末のクッキーをすべて消す"]
+    o6 --> o7["両方が済んだら、端末のクッキーをすべて消す（1 回だけ）"]
     o7 --> o8["ログイン画面へ"]
   end
-  subgraph pre["次の人がログインする前（prepareLogin）"]
-    p1{"CoCoToru・L-Connec+ のサインインが<br/>別の人のもの？"} -->|はい| p2["取り消して、端末のクッキーをすべて消す"]
+  subgraph pre["次の人がログインする前（prepareLogin → linkedAccounts.prepareAccounts）"]
+    p1{"CoCoToru・L-Connec+ のサインインが<br/>別の人のもの？"} -->|はい| p2["取り消して、端末のクッキーをすべて消す（1 回だけ）"]
     p1 -->|いいえ| p3["そのまま"]
     p2 --> p4["ログインを始める"]
     p3 --> p4
@@ -454,8 +470,11 @@ flowchart TD
 
 - ログインが切れて戻るとき（使う人が押していない）は、明細のパスワードも CoCoToru・L-Connec+ のサインインも残す
   （入り直しのシートの「ログアウト」は例外で、CoCoToru・L-Connec+ からは出る）。
+- 端末のクッキーを消すのは [src/session/linkedAccounts.ts](../src/session/linkedAccounts.ts) だけ。会議室予約（`roomsAccount`）と金券（`vouchersAccount`）は、
+  ログインの前・ログアウトのときにすることと、クッキーが消えたときにすることを渡すだけで、クッキーは消さない。つなぐのは `app/_layout.tsx`
+  （`session/` は、どの機能があるかを知らない）。ログアウトのあとは、各サービスのサインアウトとクッキーの消去が済むまで、次の人のログインと CoCoToru の読み込みを待たせる。
 - クッキーを消せなかったときは、`rooms.account` を残し、CoCoToru からのログアウトを確かめるまで、新しい人のために CoCoToru を読まない。
-- サーバー側の EZCraft のログインは、Web 版と同じ `GET /logout` で終わらせる（電波がなくても待たせない。5 秒まで）。
+- サーバー側の EZCraft のログインは、Web 版と同じ `GET /logout` で終わらせる（電波がなくても待たせない。5 秒まで。CoCoToru・Microsoft・L-Connec+ のサインアウトも同じ長さで、`core/config.ts` の `SIGN_OUT_TIMEOUT_MS`）。
 
 ## 端末の中だけで動くもの
 
