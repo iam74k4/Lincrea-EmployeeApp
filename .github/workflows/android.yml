@@ -3,7 +3,10 @@
 # 手順書・テスト・道具だけの変更では作らない（下の paths-ignore。iOS の testflight.yml と同じ）。
 #
 # ジョブは2つ:
-#   build   … プルリクエストで、作れるかだけを確かめる（Expo のひな形のデバッグ用の鍵で署名。Secrets を使わない）
+#   build   … プルリクエストで、作れるかだけを確かめる（Expo のひな形のデバッグ用の鍵で署名。Secrets を使わない）。
+#             develop に入ったときも、release が動かないあいだ（ANDROID_PLAY_AUTO が true でない）は同じことをする。
+#             Gradle と node_modules の控え（キャッシュ）を develop に残すため: プルリクエストは自分のブランチと develop の控えしか
+#             使えないので、develop に控えがないと、毎回すべての部品を取りに行く（遅く、取れずに落ちることがある）
 #   release … アップロード鍵で署名した .aab を作り、Actions の成果物（Artifacts）に 14 日残して、Google Play のテストのトラックに送る。
 #             GitHub の Environment「google-play」の Secrets を使う。始まるのは:
 #             - develop に入ったとき（iOS の TestFlight と同じ）。リポジトリの変数 ANDROID_PLAY_AUTO が true のときだけ。内部テストに送る
@@ -22,7 +25,8 @@
 name: Android の版を作る
 
 on:
-  # develop に入ったら、内部テストに送る（リポジトリの変数 ANDROID_PLAY_AUTO が true のときだけ。下の release の if）
+  # develop に入ったら、内部テストに送る（リポジトリの変数 ANDROID_PLAY_AUTO が true のときだけ。下の release の if）。
+  # true でないときは build を動かし、プルリクエストが使う控えを develop に残す
   push:
     branches: [develop]
     paths-ignore:
@@ -66,6 +70,7 @@ jobs:
   build:
     if: >-
       github.event_name == 'pull_request'
+      || (github.event_name == 'push' && vars.ANDROID_PLAY_AUTO != 'true')
       || (github.event_name == 'workflow_dispatch'
         && !(inputs.sign && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/'))))
     runs-on: ubuntu-latest
@@ -73,10 +78,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: ./.github/actions/prepare-android
-      # 確かめるだけなので、いまの Android の端末の多くが使う arm64-v8a だけを作る（全部より速い）
+      # 確かめるだけなので、いまの Android の端末の多くが使う arm64-v8a だけを作る（全部より速い）。
+      # 部品を取ってこられずに落ちたときだけ、やり直す（.github/android/gradle-retry.sh）
       - name: 作れるかだけを確かめる（デバッグ用の鍵）
         working-directory: android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: bash ../.github/android/gradle-retry.sh assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
 
   release:
     if: >-
@@ -131,7 +137,7 @@ jobs:
           ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-        run: ./gradlew bundleRelease --no-daemon
+        run: bash ../.github/android/gradle-retry.sh bundleRelease --no-daemon
 
       # デバッグ用の鍵や、ちがう鍵で署名されていたら、Google Play は受け付けない。成果物に残す前に止める。
       # リポジトリの変数 ANDROID_UPLOAD_CERT_SHA256（アップロード鍵の証明書の SHA-256。docs/android-release.md）があれば、それと比べる
