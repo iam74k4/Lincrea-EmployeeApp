@@ -1,9 +1,9 @@
-// 勤務表の日の行の文（時刻・状態）と、まとめてコピー（コピー元・コピー先の決まり、pasteDays）
+// 勤務表の日の行の文（時刻・状態）と、まとめてコピー（コピー元・コピー先の決まり、pasteDays）、日の登録の「別の日からコピー」で並べる日
 import { getData } from '../server/ezcraft/session/client';
-import { pasteDays } from '../attendance/timsSource';
-import { calendarDaysOf, canCopyFrom, canPasteTo, dayRowText, packBreaks } from '../attendance/timsRules';
-import { DEMO_TIMS_PERSON, demoMonth } from '../demo/demoAttendance';
-import type { DayRecord, WorkApply } from '../models/attendance';
+import { loadCopySources, pasteDays } from '../attendance/timsSource';
+import { calendarDaysOf, canCopyFrom, canPasteTo, copySourcesOf, dayRowText, packBreaks } from '../attendance/timsRules';
+import { DEMO_TIMS_PERSON, demoDayForm, demoMonth } from '../demo/demoAttendance';
+import type { DatedProjectLine, DayRecord, WorkApply } from '../models/attendance';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -107,6 +107,54 @@ describe('日の行の文', () => {
     expect(days[1].overApplyMissing).toBe(true);
     expect(days[0].overApplyMissing).toBe(false);
     expect(december([record('2026-12-02', { overMinutes: 30 })], [overApply('2026-12-02')])[1].overApplyMissing).toBe(false);
+  });
+});
+
+describe('別の日からコピーで並べる日', () => {
+  const line = (date: string, projectName: string, contentName: string, minutes: number): DatedProjectLine => ({
+    date,
+    projectNo: '1',
+    projectName,
+    contentName,
+    contentId: '1',
+    telework: false,
+    minutes,
+    remark: '',
+  });
+  test('写す物（出勤・退勤か工数）がある日を新しい日から並べ、日ごとの時刻と工数を持つ。写す先の日・今日より先の日は出さない', () => {
+    const records = [
+      record('2026-12-01'),
+      record('2026-12-02', { start: 0, end: 0, workMinutes: 0, leave1: '有休' }), // 全日の有休: 写す物がない
+      record('2026-12-03', { end: 1140 }),
+      record('2026-12-04'), // 写す先の日
+      record('2026-12-11'), // 今日より先
+    ];
+    const lines = [line('2026-12-01', '業務システム開発', '設計', 360), line('2026-12-01', '社内業務', '会議', 120), line('2026-12-08', '保守', '', 60), line('2026-12-04', '保守', '', 480)];
+    expect(copySourcesOf(records, lines, '2026-12-04', '2026-12-10')).toEqual([
+      // 工数だけの日（出勤・退勤の行がない）も、工数は写せるので出す
+      { date: '2026-12-08', start: 0, end: 0, lines: [{ projectName: '保守', contentName: '', minutes: 60 }] },
+      { date: '2026-12-03', start: 540, end: 1140, lines: [] },
+      {
+        date: '2026-12-01',
+        start: 540,
+        end: 1080,
+        lines: [
+          { projectName: '業務システム開発', contentName: '設計', minutes: 360 },
+          { projectName: '社内業務', contentName: '会議', minutes: 120 },
+        ],
+      },
+    ]);
+  });
+  test('デモでは見本の日を並べ、サーバーに聞かない。前回の登録の日も並ぶ', async () => {
+    const today = '2026-12-16';
+    const target = today;
+    const latest = demoDayForm(target, today).copyFrom!;
+    const days = await loadCopySources({ username: 'appreview', demo: true }, DEMO_TIMS_PERSON.empNo, latest.slice(0, 7), target, today);
+    expect(days.length).toBeGreaterThan(0);
+    expect(days[0].date).toBe(latest);
+    expect(days.every((d) => d.end > d.start && d.lines.length > 0)).toBe(true);
+    expect(days.map((d) => d.date)).toEqual([...days.map((d) => d.date)].sort().reverse());
+    expect(mockedGetData).not.toHaveBeenCalled();
   });
 });
 

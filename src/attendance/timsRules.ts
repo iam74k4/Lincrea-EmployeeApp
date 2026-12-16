@@ -3,7 +3,7 @@
 // 時刻と時間は分の数（0 は空）、日付は 'YYYY-MM-DD'。どの計算も、ページのどこと同じかを関数ごとに書いた
 // （行番号は private/screens/L_Tims__frmAttendance.js と private/specs/tims-attendance.md の節）。
 // ページの計算に誤りがあると分かっている所（private/specs の U-xx）は、直したかどうかを書いた。
-import type { CalendarDay, CompDayGrant, DayRecord, DayTone, Furikyu, MonthTotals, ProjectLine, Span, SpecialSchedule, TimsNotice, WorkApply } from '../models/attendance';
+import type { CalendarDay, CompDayGrant, DatedProjectLine, DayRecord, DayTone, Furikyu, MonthTotals, ProjectLine, Span, SpecialSchedule, TimsNotice, WorkApply } from '../models/attendance';
 import { addDays, addMonths, dateOf, daysOfMonth, dowOf, fiscalYearOf, isNationalHoliday, isSunday, monthEnd, shiftMonth, slash } from '../core/calendar';
 
 // ---------------------------------------------------------------- 日付と時刻
@@ -530,6 +530,28 @@ export function dayRowText(day: CalendarDay): { time: string; value: string } {
   let value = day.label.replace(/残業 (\d+):(\d{2})/, (_, h: string, m: string) => `残業 ${Number(h)}:${m}`);
   if (r && day.tone === 'normal') value = value.replace('通常勤務', hm(r.workMinutes) || '通常勤務');
   return { time, value };
+}
+
+/** 日の登録の「別の日からコピー」で並べる、写す元の日。start・end は出勤・退勤（なければ 0）、lines はその日の工数（休暇は写さないので持たない） */
+export type CopySourceDay = { date: string; start: number; end: number; lines: Pick<ProjectLine, 'projectName' | 'contentName' | 'minutes'>[] };
+
+/**
+ * 「別の日からコピー」で並べる、その月の写す元の日（新しい日から）。写す物（出勤・退勤か工数）がない日、写す先の日（target）、
+ * 今日より先の日は出さない。出勤・退勤は、退勤まで入れた日だけ（写すとき〔loadCopy〕と同じ）
+ */
+export function copySourcesOf(records: readonly DayRecord[], lines: readonly DatedProjectLine[], target: string, today: string): CopySourceDay[] {
+  const byDate = new Map(records.map((r) => [r.date, r]));
+  const dates = new Set([...records.map((r) => r.date), ...lines.map((l) => l.date)]);
+  return [...dates]
+    .filter((date) => date !== target && date <= today)
+    .sort((a, b) => (a < b ? 1 : -1))
+    .flatMap((date) => {
+      const r = byDate.get(date);
+      const worked = r !== undefined && r.end !== 0;
+      const dayLines = lines.filter((l) => l.date === date).map((l) => ({ projectName: l.projectName, contentName: l.contentName, minutes: l.minutes }));
+      if (!worked && dayLines.length === 0) return [];
+      return [{ date, start: worked ? r.start : 0, end: worked ? r.end : 0, lines: dayLines }];
+    });
 }
 
 /** コピー元にできる日か（出勤・退勤を登録した日。全日の休暇の日は写す物がない） */
