@@ -1,6 +1,6 @@
 # Android の版を作り、Google Play のテスト（内部テスト・クローズドテスト）に送る（docs/android-release.md）。
 #   android フォルダを作る（expo prebuild）→ Gradle で作る → Google Play に送る。GitHub の ubuntu の実行環境で、全部 GitHub の中で行う（EAS は使わない）。
-# 手順書・テスト・道具だけの変更では作らない（下の paths-ignore。iOS の testflight.yml と同じ）。
+# 手順書・テスト・道具・iPhone だけの変更では作らない（下の paths-ignore。iOS の testflight.yml と同じ）。
 #
 # ジョブは2つ:
 #   build   … プルリクエストで、作れるかだけを確かめる（Expo のひな形のデバッグ用の鍵で署名。Secrets を使わない）。
@@ -37,6 +37,10 @@ on:
       - '.claude/**'
       - 'LICENSE'
       - '.gitignore'
+      # iPhone だけの道具（Android の版は変わらない）
+      - '.github/workflows/testflight.yml'
+      - '.github/actions/prepare-ios/**'
+      - '.github/testflight/**'
   pull_request:
     paths-ignore:
       - 'docs/**'
@@ -46,6 +50,10 @@ on:
       - '.claude/**'
       - 'LICENSE'
       - '.gitignore'
+      # iPhone だけの道具（Android の版は変わらない）
+      - '.github/workflows/testflight.yml'
+      - '.github/actions/prepare-ios/**'
+      - '.github/testflight/**'
   workflow_dispatch:
     inputs:
       sign:

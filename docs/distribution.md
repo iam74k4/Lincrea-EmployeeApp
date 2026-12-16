@@ -25,7 +25,8 @@ LINCREA は TestFlight で配る。develop にプルリクエストをマージ�
   - ただし、署名・書き出し・Apple の受け付けの確かめ（使い道の説明・プライバシーの書類が足りないなど）はしないので、
     プルリクエストが通っても、送るときに断られることはある（下の「止まったとき」）
   - 新しく push したら、前の確かめはやめる（古いコードを作らない）
-- 手順書・テスト・道具だけの変更（`docs/`・`*.md`・`src/__tests__/`・`scripts/`・`.claude/`・`LICENSE`・`.gitignore`）では、版を作らない
+- 手順書・テスト・道具だけの変更（`docs/`・`*.md`・`src/__tests__/`・`scripts/`・`.claude/`・`LICENSE`・`.gitignore`）では、版を作らない。
+  Android だけの道具（`.github/workflows/android.yml`・`.github/actions/prepare-android/`・`.github/android/`）の変更でも、iPhone の版は作らない（Android の版も、iPhone だけの道具の変更では作らない）
 - 送るのは、develop と hotfix/… をまたいで1つずつ（ビルド番号が重ならないように）。続けてマージしたときは、前のが終わってから次を作る。**3つ以上を続けてマージすると、間のものは作られない**
   （GitHub は、待っている実行を1つしか持たない）。最後のものに、それまでの直しが全部入っているので、届く中身は同じ
 - **毎月 1 日 9:00 にも、develop の版を作り直して送る**（TestFlight の版は 90 日で使えなくなるため。マージがない月も切らさない）
