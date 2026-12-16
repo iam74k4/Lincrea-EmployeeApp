@@ -51,7 +51,12 @@ Google Play に出す前に、下の「Google Play に出す前にすること�
   （.github/actions/prepare-android。iOS のビルド番号の形 261121.1830 を整数にすると、Google Play の上限 2,100,000,000 を超えるので使わない）。
   app.json には書かない。アプリの下の版の名前には、この番号とコミットが出る（src/core/appVersion.ts）
 - **Actions のワークフロー**（.github/workflows/android.yml。GitHub の ubuntu の実行環境）:
-  - プルリクエスト: `build` … 作れるかだけを確かめる（デバッグ用の鍵。Secrets を使わない。20〜30 分ほど）
+  - プルリクエスト: `build` … 作れるかだけを確かめる（デバッグ用の鍵。Secrets を使わない。10〜15 分ほど。控えがあれば短い）。
+    develop に入ったときも、`ANDROID_PLAY_AUTO` が `true` でないあいだは `build` が動く。Gradle と node_modules の控え（キャッシュ）を
+    develop に残すため（プルリクエストは自分のブランチと develop の控えしか使えない。develop に控えがないと、毎回すべての部品を取りに行き、
+    遅いうえに、取れずに落ちることがある）
+  - Gradle は .github/android/gradle-retry.sh から動かす。部品（プラグイン・ライブラリ）を取ってこられずに落ちたときだけ、60 秒待って
+    やり直す（3 回まで）。コンパイルの誤りなど、ほかの理由で落ちたときはやり直さない
   - 手で始める（Actions →「Android の版を作る」→「Run workflow」で develop か hotfix/… を選ぶ）: `release` … チェック →
     アップロード鍵で署名した .aab を作る → デバッグ用の鍵・ちがう鍵で署名されていないかを確かめる → .aab を Actions の成果物（Artifacts）に 14 日残す
     （ソースマップと R8 の対応表は、別の成果物に 90 日）→ Google Play のテストのトラックに送る（送り先は「internal」「alpha」「none〔送らない〕」から選ぶ）

@@ -1,8 +1,10 @@
 # develop に入ったら（プルリクエストをマージしたら）、TestFlight に出す（docs/distribution.md）。
 #   チェック（型・lint・テスト・ページに入れるスクリプト）→ ios フォルダを作る（expo prebuild）→ Xcode で作る（署名して archive）
-#   → App Store Connect に送る（TestFlight）。GitHub の macOS の実行環境で、全部 GitHub の中で行う（Expo のクラウド・EAS は使わない）。
-# リポジトリが Public なので、macOS の実行環境は無料。作り終わるまで 20〜40 分ほど。そのあと Apple の処理に 10〜30 分。
-# 手順書・テスト・道具だけの変更では作らない（下の paths-ignore）。
+#   → App Store Connect に送る（TestFlight）→ Apple の処理を待ち、新しい版を内部・外部のすべてのグループに配って、古い版のテストを中止する
+#   （.github/testflight/latest-only.mjs。外部テスターには、新しい版が審査に通るまで前の版を 1 つ残す）。
+#   GitHub の macOS の実行環境で、全部 GitHub の中で行う（Expo のクラウド・EAS は使わない）。
+# リポジトリが Public なので、macOS の実行環境は無料。作り終わるまで 20〜40 分ほど。そのあと Apple の処理（10〜30 分）と外部テストの審査（15 分まで）を待つ。
+# 手順書・テスト・道具・Android だけの変更では作らない（下の paths-ignore）。
 #
 # ジョブは2つ:
 #   build   … 署名せずに作れるかだけを確かめる（送らない。Secrets を使わない）。プルリクエスト・送らないときの手動の実行
@@ -14,7 +16,7 @@
 #
 # 要るもの（GitHub の Settings → Environments →「testflight」の Environment secrets。作り方は docs/distribution.md）:
 #   ASC_KEY_ID・ASC_ISSUER_ID・ASC_KEY_P8 … App Store Connect の API キー（Admin）。署名（Xcode が自動で用意）と、送るのと、
-#   使い終わった開発用の証明書の取り消しに使う
+#   使い終わった開発用の証明書の取り消しと、グループへの配布・外部テストの審査・古い版の中止に使う
 name: TestFlight に出す
 
 on:
@@ -28,6 +30,10 @@ on:
       - '.claude/**'
       - 'LICENSE'
       - '.gitignore'
+      # Android だけの道具（iPhone の版は変わらない）
+      - '.github/workflows/android.yml'
+      - '.github/actions/prepare-android/**'
+      - '.github/android/**'
   # プルリクエストでは、署名せずに作れるかだけを確かめる（送らない。Secrets も使わない）。マージする前に、作れなくなる直しに気づくため
   pull_request:
     paths-ignore:
@@ -38,6 +44,10 @@ on:
       - '.claude/**'
       - 'LICENSE'
       - '.gitignore'
+      # Android だけの道具（iPhone の版は変わらない）
+      - '.github/workflows/android.yml'
+      - '.github/actions/prepare-android/**'
+      - '.github/android/**'
   # 毎月 1 日 9:00（日本時間）。TestFlight の版の 90 日の期限を切らさない
   schedule:
     - cron: '0 0 1 * *'
@@ -85,7 +95,8 @@ jobs:
       (github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.upload))
       || (startsWith(github.ref, 'refs/heads/hotfix/') && github.event_name == 'workflow_dispatch' && inputs.upload)
     runs-on: macos-26
-    timeout-minutes: 90
+    # 作って送るのに 20〜40 分、そのあと Apple の処理（30 分まで）と外部テストの審査（15 分まで）を待つ
+    timeout-minutes: 120
     # 署名と送るのに使う API キーは、この Environment にだけ置く（develop・hotfix/… 以外のブランチや、プルリクエストからは読めない）
     environment: testflight
     # 送るのは、ブランチをまたいで1つずつ（develop と hotfix/… が同じ分に作ると、ビルド番号が重なり、あとのほうが断られる）。
@@ -173,6 +184,18 @@ jobs:
           path: ${{ runner.temp }}/sourcemap/
           retention-days: 90
           if-no-files-found: warn
+
+      # 内部テスト・外部テストで扱うのは、いちばん新しい版だけ（2026-12-16 に持ち主が決めた）。Apple の処理が終わるのを待ち、
+      # 内部のすべてのグループと外部のグループに配り、外部テストの審査に出して、古い版のテストを中止する。外部テスターには、
+      # 新しい版が審査に通るまで前の版を 1 つ残す（待ちきれなければ、次に送るときに中止する）。
+      # うまくいかなくても、警告を出すだけでジョブは止めない（.github/testflight/latest-only.mjs）
+      - name: 新しい版だけを配る（古い版のテストを中止）
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc/AuthKey.p8
+          BUILD_NUMBER: ${{ steps.prepare.outputs.build-number }}
+        run: node .github/testflight/latest-only.mjs
 
       - name: API キーを消す
         if: always()
