@@ -94,7 +94,7 @@ function ReloginSheet({ request }: { request: ReloginRequest }) {
     if (busy) return;
     setBusy('biometrics');
     setError(null);
-    const result = await reloginWithBiometrics(username);
+    const result = await reloginWithBiometrics(username, true); // 押したので、Face ID が止まっていたらパスコードを聞く
     setBusy(null);
     after(result);
     // 鍵が使えなくなっていたら（登録が変わった・期限が切れた）、ボタンを消す

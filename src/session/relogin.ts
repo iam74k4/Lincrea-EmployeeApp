@@ -56,9 +56,12 @@ export async function reloginBiometry(username: string): Promise<Biometry | null
   return (await faceIdUser()) === username ? biometry() : null;
 }
 
-/** Face ID で入り直す（この人の鍵でだけ） */
-export async function reloginWithBiometrics(username: string): Promise<Relogin> {
-  const result = await loginWithFaceId(null, username);
+/**
+ * Face ID で入り直す（この人の鍵でだけ）。unlock: シートのボタンを押した（Face ID が止まっていたら、パスコードで動くようにする）。
+ * ログインが切れたときに黙って試すときは false（止まっていれば、その理由をシートに出す）
+ */
+export async function reloginWithBiometrics(username: string, unlock = false): Promise<Relogin> {
+  const result = await loginWithFaceId(null, username, unlock);
   if (result.ok) return { ok: true };
   const quiet = result.reason === 'cancel' || result.reason === 'off'; // やめた・使っていない（言うことはない。パスワードで入れる）
   return { ok: false, offline: result.reason === 'offline', message: quiet ? null : (result.message ?? null) };

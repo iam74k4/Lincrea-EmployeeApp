@@ -31,6 +31,7 @@ export function PasswordSheet({ visible, onClose, onUnlocked }: { visible: boole
   const [busy, setBusy] = useState(false);
   const [bio, setBio] = useState<Biometry | null>(null);
   const tried = useRef(false);
+  const reading = useRef(false);
 
   const check = async (value: string) => withSession(() => checkPassword(session, value));
 
@@ -41,14 +42,26 @@ export function PasswordSheet({ visible, onClose, onUnlocked }: { visible: boole
     onUnlocked();
   };
 
-  const withBiometry = async (kind: Biometry | null = bio) => {
-    if (busy) return;
+  /** unlock: ボタンを押した（Face ID が止まっていたら、パスコードを聞いて動くようにする。開いたときに黙って試すときは聞かない） */
+  const withBiometry = async (kind: Biometry | null = bio, unlock = false) => {
+    // 読んでいる間は、もう一度読まない（開いたときの自動の 1 回とボタンが重なると、2 つ目は確かめの画面を出せずに断られる）
+    if (busy || reading.current) return;
+    reading.current = true;
     const stamp = payslipLockStamp();
-    const read = await readPayslipPassword(username);
+    let read: Awaited<ReturnType<typeof readPayslipPassword>>;
+    try {
+      read = await readPayslipPassword(username, unlock);
+    } finally {
+      reading.current = false;
+    }
     if (!read.ok) {
+      const name = kind ?? '生体認証';
       if (read.reason === 'reset') {
         setBio(null);
-        Alert.alert(`${kind ?? '生体認証'} の登録が変わりました`, `パスワードを入れて開いてください。開けたら、また ${kind ?? '生体認証'} を使えるようにできます。`);
+        Alert.alert(`${name} の登録が変わりました`, `パスワードを入れて開いてください。開けたら、また ${name} を使えるようにできます。`);
+      } else if (read.reason === 'refused') {
+        // 画面を出さずに断られた（顔の登録を変えた iPhone など）。黙らずに知らせる。手で開けたら、いまの顔で入れ直す
+        Alert.alert(`${name} で開けませんでした`, `確かめの画面が出ませんでした。パスワードを入れて開くと、いまの ${name} で開けるように入れ直します。`);
       }
       return;
     }
@@ -160,7 +173,7 @@ export function PasswordSheet({ visible, onClose, onUnlocked }: { visible: boole
         />
       </Section>
       <Button title="開く" onPress={typed} busy={busy} disabled={!password} />
-      {bio ? <Button title={`${bio} で開く`} kind="secondary" onPress={() => withBiometry()} disabled={busy} /> : null}
+      {bio ? <Button title={`${bio} で開く`} kind="secondary" onPress={() => withBiometry(bio, true)} disabled={busy} /> : null}
       <Note text="一度開けたら、明細の一覧を閉じるまでは聞きません。" />
       </View>
     </Sheet>

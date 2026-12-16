@@ -4,7 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import {
   declinePayslipFaceId,
@@ -25,6 +25,32 @@ jest.mock('../auth/rememberedUsername', () => ({ loadRememberedUsername: jest.fn
 
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const store = SecureStore as jest.Mocked<typeof SecureStore>;
+
+/**
+ * 時計の差し替え（Face ID の画面が出ていた時間を作る）。テストのあとで戻す。
+ * テストの react-native では performance.now がもとからモックなので、spyOn ではなく、入れ替えて戻す（mockRestore だと中身が消える）
+ */
+const realNow = performance.now;
+/** アプリが前に出ているか（テストの react-native では決まっていないので、ここで決める） */
+function setAppState(state: string) {
+  Object.defineProperty(AppState, 'currentState', { value: state, configurable: true, writable: true });
+}
+beforeEach(() => setAppState('active'));
+afterEach(() => {
+  performance.now = realNow;
+  // 決めた読み出し・確かめの結果を、次のテストに持ち越さない（clearAllMocks は中身を戻さない）
+  store.getItemAsync.mockReset();
+  auth.authenticateAsync.mockReset();
+});
+/** Face ID の画面が出てから、やめた・顔が合わなかった（断られるまでに、人の手で 1 秒以上かかる） */
+function failAfterPrompt(message: string) {
+  let now = 1_000;
+  performance.now = () => now;
+  store.getItemAsync.mockImplementation(async () => {
+    now += 3000;
+    throw new Error(message);
+  });
+}
 
 const PASSWORD = 'intra-password-secret-1';
 const NEW_PASSWORD = 'intra-password-secret-2';
@@ -131,9 +157,35 @@ describe('読む', () => {
     expect(store.getItemAsync).not.toHaveBeenCalled();
   });
   test('やめた・顔が合わなかったら、cancel（覚えているものは消さない）', async () => {
-    store.getItemAsync.mockRejectedValue(new Error('User canceled'));
+    failAfterPrompt('User canceled');
     expect(await readPayslipPassword('taro')).toEqual({ ok: false, reason: 'cancel' });
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
+  });
+  test('何度も合わず Face ID が止まっているとき、黙って試すなら、読まずに locked（パスコードは聞かない。覚えているものは消さない）', async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    expect(await readPayslipPassword('taro')).toEqual({ ok: false, reason: 'locked' });
+    expect(auth.authenticateAsync).not.toHaveBeenCalled();
+    expect(store.getItemAsync).not.toHaveBeenCalled();
+    expect(store.deleteItemAsync).not.toHaveBeenCalled();
+  });
+  test('止まっているときにボタンを押したら（unlock）、パスコードで動くようにしてから Face ID 付きで読む。やめたら読まない', async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    auth.authenticateAsync.mockResolvedValue({ success: true });
+    store.getItemAsync.mockResolvedValue(PASSWORD);
+    expect(await readPayslipPassword('taro', true)).toEqual({ ok: true, password: PASSWORD });
+    expect(auth.authenticateAsync).toHaveBeenCalledWith(expect.objectContaining({ disableDeviceFallback: false }));
+    expect(store.getItemAsync).toHaveBeenCalledWith('password', expect.objectContaining({ requireAuthentication: true }));
+
+    jest.clearAllMocks();
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' });
+    expect(await readPayslipPassword('taro', true)).toEqual({ ok: false, reason: 'locked' });
+    expect(store.getItemAsync).not.toHaveBeenCalled();
+  });
+  test('Face ID の画面を出さずにすぐ断られたら refused（画面で理由を出す）。覚えているものは消さない', async () => {
+    store.getItemAsync.mockRejectedValue(new Error('Authentication failed.'));
+    expect(await readPayslipPassword('taro', true)).toEqual({ ok: false, reason: 'refused' });
+    expect(store.deleteItemAsync).not.toHaveBeenCalled();
+    expect(await payslipBiometry('taro')).toBe('Face ID');
   });
   test('顔の登録が変わって読めない（null）なら、消して reset', async () => {
     store.getItemAsync.mockResolvedValue(null);

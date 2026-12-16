@@ -5,14 +5,24 @@
 // ログインの Face ID と同じしくみ。src/auth/faceId.ts）:
 //   - 読むときだけ、iOS が Face ID を求める（顔が合わなければ、アプリはパスワードを読めない）
 //   - この端末だけ（バックアップや機種変更で、ほかの端末に移らない）
-//   - Face ID に顔を登録し直すと、iOS がこのパスワードを使えなくする（読むと null）。そのときは手で入れてもらう
+//   - Face ID に顔を登録し直すと、iOS がこのパスワードを使えなくする（読むと「ない」か、Face ID の画面を出さずにすぐ断られる。
+//     src/auth/faceId.ts の readBiometricItem）。そのときは手で入れてもらう（手で開けたら、いまの顔で入れ直す）
 // 入れるのは、手で入れたパスワードで明細が開けたとき（正しいと分かったものだけ）。そのとき、使うかどうかを聞く。
 // 誰のパスワードかも覚えておき、ほかの人がログインしているときは使わない。
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 
-import { biometricCheckOptions, biometricStoreOptions, biometry, saveAsksBiometrics, type Biometry } from './faceId';
+import {
+  biometricCheckOptions,
+  biometricStoreOptions,
+  biometry,
+  biometryLocked,
+  readBiometricItem,
+  saveAsksBiometrics,
+  unlockBiometry,
+  type Biometry,
+} from './faceId';
 
 /** パスワードを入れる場所（ログインの鍵とは分ける） */
 const STORE = { keychainService: 'myapp.payslip' };
@@ -97,23 +107,31 @@ export async function renewPayslipPassword(username: string, password: string): 
 
 export type PayslipPasswordRead =
   | { ok: true; password: string }
-  /** cancel: やめた・顔が合わなかった / reset: 顔の登録が変わって使えない（覚えていたものは消した） / off: 使っていない */
-  | { ok: false; reason: 'cancel' | 'reset' | 'off' };
+  /**
+   * cancel: やめた・顔が合わなかった / locked: 何度も合わず OS が Face ID を止めている（覚えているものは使える） /
+   * refused: Face ID の画面を出さずにすぐ断られた（顔の登録を変えた iPhone など。消さない。手で開くと入れ直す） /
+   * reset: 顔の登録が変わって使えない（覚えていたものは消した） / off: 使っていない
+   */
+  | { ok: false; reason: 'cancel' | 'locked' | 'refused' | 'reset' | 'off' };
 
-/** Face ID で本人か確かめて、覚えておいたパスワードを読む */
-export async function readPayslipPassword(username: string): Promise<PayslipPasswordRead> {
-  if (!(await payslipBiometry(username))) return { ok: false, reason: 'off' };
-  let password: string | null;
-  try {
-    password = await SecureStore.getItemAsync(PASSWORD_KEY, { ...STORE, requireAuthentication: true, authenticationPrompt: '明細を開きます' });
-  } catch {
-    return { ok: false, reason: 'cancel' }; // やめた・何度も合わなかった（iOS が Face ID を止めている）
-  }
-  if (!password) {
-    await forgetPayslipPassword();
-    return { ok: false, reason: 'reset' };
-  }
-  return { ok: true, password };
+/**
+ * Face ID で本人か確かめて、覚えておいたパスワードを読む。
+ * unlock: 使う人が押して使おうとした（Face ID が止まっていたら、パスコードで動くようにしてから読む。src/auth/faceId.ts）。
+ * シートを開いたときに黙って試すときは false（パスコードの画面を勝手に出さない）
+ */
+export async function readPayslipPassword(username: string, unlock = false): Promise<PayslipPasswordRead> {
+  const kind = await payslipBiometry(username);
+  if (!kind) return { ok: false, reason: 'off' };
+  // 止まっていると、読もうとしても Face ID の画面を出さずにすぐ断られ、押しても何も起きなかった
+  if ((await biometryLocked()) && !(unlock && (await unlockBiometry(kind)))) return { ok: false, reason: 'locked' };
+  const read = await readBiometricItem(PASSWORD_KEY, { ...STORE, authenticationPrompt: '明細を開きます' });
+  if (read.ok) return { ok: true, password: read.value };
+  if (read.reason === 'cancel') return { ok: false, reason: 'cancel' }; // やめた・顔が合わなかった
+  // 画面を出さずに断られた。消さない（手で入れて開けたら、いまの顔で入れ直す。renewPayslipPassword）
+  if (read.reason === 'refused') return { ok: false, reason: 'refused' };
+  // 顔の登録が変わって、もう読めない
+  await forgetPayslipPassword();
+  return { ok: false, reason: 'reset' };
 }
 
 /** 覚えているパスワードを消す（Face ID で明細を開くのをやめる） */

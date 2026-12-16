@@ -4,11 +4,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { NetworkError } from '../server/http';
 import { loginWithRefreshToken, RefreshExpiredError } from '../auth/login';
-import { biometry, disableFaceId, enableFaceId, faceIdUser, loginWithFaceId, renewFaceIdToken } from '../auth/faceId';
+import { biometry, biometryLocked, disableFaceId, enableFaceId, faceIdUser, loginWithFaceId, renewFaceIdToken } from '../auth/faceId';
 
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-constants', () => jest.requireActual('./support/deviceMocks').constants());
@@ -25,6 +25,32 @@ const Constants = jest.requireMock('expo-constants').default as { executionEnvir
 const auth = LocalAuthentication as jest.Mocked<typeof LocalAuthentication>;
 const store = SecureStore as jest.Mocked<typeof SecureStore>;
 const refresh = loginWithRefreshToken as jest.MockedFunction<typeof loginWithRefreshToken>;
+
+/**
+ * 時計の差し替え（Face ID の画面が出ていた時間を作る）。テストのあとで戻す。
+ * テストの react-native では performance.now がもとからモックなので、spyOn ではなく、入れ替えて戻す（mockRestore だと中身が消える）
+ */
+const realNow = performance.now;
+/** アプリが前に出ているか（テストの react-native では決まっていないので、ここで決める） */
+function setAppState(state: string) {
+  Object.defineProperty(AppState, 'currentState', { value: state, configurable: true, writable: true });
+}
+beforeEach(() => setAppState('active'));
+afterEach(() => {
+  performance.now = realNow;
+  // 決めた読み出し・確かめの結果を、次のテストに持ち越さない（clearAllMocks は中身を戻さない）
+  store.getItemAsync.mockReset();
+  auth.authenticateAsync.mockReset();
+});
+/** Face ID の画面が出てから、やめた・顔が合わなかった（断られるまでに、人の手で 1 秒以上かかる） */
+function failAfterPrompt(message: string) {
+  let now = 1_000;
+  performance.now = () => now;
+  store.getItemAsync.mockImplementation(async () => {
+    now += 3000;
+    throw new Error(message);
+  });
+}
 
 const TOKEN = 'refresh-token-secret-123';
 const NEW_TOKEN = 'refresh-token-secret-456';
@@ -100,6 +126,25 @@ describe('biometry: 端末で使える生体認証の名前', () => {
     Constants.executionEnvironment = 'storeClient';
     expect(await biometry()).toBeNull();
     expect(auth.hasHardwareAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('biometryLocked: 何度も合わず、OS が生体認証を止めているか', () => {
+  test('iPhone: 登録ありと答えるのに、使えるレベルが生体認証より下がっていたら、止まっている', async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    expect(await biometryLocked()).toBe(true);
+  });
+  test('ふだん（生体認証のレベル）は止まっていない', async () => {
+    expect(await biometryLocked()).toBe(false);
+  });
+  test('顔も指紋も登録していなければ、止まっているのではない（使えない）', async () => {
+    auth.isEnrolledAsync.mockResolvedValue(false);
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    expect(await biometryLocked()).toBe(false);
+  });
+  test('調べられなければ、止まっていないことにする（ふだんどおり読みに行く）', async () => {
+    auth.getEnrolledLevelAsync.mockRejectedValue(new Error('unavailable'));
+    expect(await biometryLocked()).toBe(false);
   });
 });
 
@@ -277,10 +322,71 @@ describe('loginWithFaceId: Face ID でログインし直す', () => {
   });
 
   test('Face ID をやめた・顔が合わなかったときは、鍵を消さない（次にまた使える）', async () => {
-    store.getItemAsync.mockRejectedValue(new Error('User canceled the operation.'));
+    failAfterPrompt('User canceled the operation.');
     expect(await loginWithFaceId()).toEqual({ ok: false, reason: 'cancel' });
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
     expect(await faceIdUser()).toBe('taro');
+  });
+
+  test('何度も合わず Face ID が止まっているとき、黙って試すなら、鍵を読まずに理由を返す（パスコードの画面は出さない。鍵は消さない）', async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    expect(await loginWithFaceId()).toEqual({
+      ok: false,
+      reason: 'locked',
+      message: 'Face ID は、何度も認識できなかったため止まっています。パスコードを入れると、また使えます。',
+    });
+    expect(auth.authenticateAsync).not.toHaveBeenCalled();
+    expect(store.getItemAsync).not.toHaveBeenCalled();
+    expect(store.deleteItemAsync).not.toHaveBeenCalled();
+    expect(await faceIdUser()).toBe('taro');
+  });
+
+  test('止まっているときに押して使おうとしたら（unlock）、パスコードで動くようにしてから、鍵を Face ID で読んでログインする', async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    auth.authenticateAsync.mockResolvedValue({ success: true });
+    store.getItemAsync.mockResolvedValue(TOKEN);
+    refresh.mockResolvedValue({ session: { username: 'taro' }, refreshToken: TOKEN });
+    expect(await loginWithFaceId(null, null, true)).toEqual({ ok: true, session: { username: 'taro' } });
+    // パスコードの画面を出せる確かめ（止まりを解くだけ）。鍵は、そのあと Face ID 付きで読む（パスコードでは通さないまま）
+    expect(auth.authenticateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ promptMessage: 'Face ID をもう一度使えるようにします', disableDeviceFallback: false }),
+    );
+    expect(auth.authenticateAsync.mock.invocationCallOrder[0]).toBeLessThan(store.getItemAsync.mock.invocationCallOrder[0]);
+    expect(store.getItemAsync).toHaveBeenCalledWith('refreshToken', expect.objectContaining({ requireAuthentication: true }));
+  });
+
+  test('止まっているときにパスコードの画面でやめたら、鍵を読まずに理由を返す', async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: 'user_cancel' });
+    expect(await loginWithFaceId(null, null, true)).toMatchObject({ ok: false, reason: 'locked' });
+    expect(store.getItemAsync).not.toHaveBeenCalled();
+    expect(await faceIdUser()).toBe('taro');
+  });
+
+  test('止まっていなければ、押して使おうとしても（unlock）パスコードは聞かない', async () => {
+    store.getItemAsync.mockResolvedValue(TOKEN);
+    refresh.mockResolvedValue({ session: { username: 'taro' }, refreshToken: TOKEN });
+    expect((await loginWithFaceId(null, null, true)).ok).toBe(true);
+    expect(auth.authenticateAsync).not.toHaveBeenCalled();
+  });
+
+  test('Face ID の画面を出さずにすぐ断られたら、黙らずに理由を返す。鍵は消さない（理由はエラーから見分けられない）', async () => {
+    // iOS 27.2 の iPhone Air: 顔の登録を変えたあと、押しても Face ID の画面が出ず、-25293 ですぐ断られ、何も起きないままだった
+    store.getItemAsync.mockRejectedValue(new Error('Authentication failed. Provided passphrase/PIN is incorrect'));
+    expect(await loginWithFaceId(null, null, true)).toEqual({
+      ok: false,
+      reason: 'refused',
+      message: 'Face ID の確かめの画面が出ませんでした。Face ID の登録を変えたときは、ログイン画面でパスワードでログインし直すと、また使えます。',
+    });
+    expect(store.deleteItemAsync).not.toHaveBeenCalled();
+    expect(await faceIdUser()).toBe('taro');
+  });
+
+  test('アプリが前に出ていないときにすぐ断られたのは、やめたのと同じ（画面を出せないだけ。理由も出さない）', async () => {
+    setAppState('background');
+    store.getItemAsync.mockRejectedValue(new Error('User interaction is not allowed.'));
+    expect(await loginWithFaceId()).toEqual({ ok: false, reason: 'cancel' });
+    expect(store.deleteItemAsync).not.toHaveBeenCalled();
   });
 
   test('顔の登録が変わって鍵が読めないときは、鍵を消してパスワードに戻す', async () => {
