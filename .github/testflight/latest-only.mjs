@@ -9,6 +9,9 @@
 // 流れ: 送った版を App Store Connect が処理し終わるのを待つ（30 分まで）→「テストの内容」に版の説明を入れる
 //   → 全部の版が自動で届くグループのほかは、グループに足す → 外部のグループがあれば審査に出し、通るのを待つ（15 分まで）
 //   → 古い版のテストを中止する。待ちきれなかった分は、次に版を送るとき（develop に入ったとき・毎月 1 日）に片づく。
+// 処理し終わった直後は、グループに足そうとしても版が「ない」（404）と返ることがある（2026-12-18 に外部のグループで起きた）ので、
+// 少しおいて足し直す。それでも足せないグループがあれば、古い版は中止しない（そのグループのテスターに配る版がなくなるため。
+// 手で足してから中止する。次に版を送るときにも片づく）。
 // App Store の版に使っている版（appStoreVersion がある）は中止しない。
 // うまくいかなくても、版は送れているので、警告を出すだけでジョブは止めない。
 //
@@ -22,6 +25,8 @@ const MINUTE = 60 * 1000;
 const PROCESSING_WAIT = 30 * MINUTE;
 const REVIEW_WAIT = 15 * MINUTE;
 const POLL = 30 * 1000;
+/** グループに足す回数（POLL おき。処理の直後の 404 が消えるまで） */
+const ADD_TRIES = 6;
 /** 外部テスターに配れる（審査に通った）版の状態 */
 const EXTERNAL_READY = new Set(['BETA_APPROVED', 'READY_FOR_BETA_TESTING', 'IN_BETA_TESTING']);
 
@@ -46,6 +51,25 @@ function whatToTest() {
   const subject = git('%s');
   const text = subject.startsWith('Merge pull request') ? git('%b').split('\n')[0] || subject : subject;
   return text.slice(0, 4000);
+}
+
+/** 版をグループに足す。足せなければ POLL おいて足し直し、ADD_TRIES 回まで。足せたら true */
+async function addToGroup(group, build) {
+  const { name } = group.attributes;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await api('POST', `/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] });
+      console.log(`「${name}」に足した`);
+      return true;
+    } catch (error) {
+      if (attempt >= ADD_TRIES) {
+        warn(`「${name}」に足せなかった（${ADD_TRIES} 回。${error.message.replace(/\s+/g, ' ')}）。App Store Connect の TestFlight で、グループに手で足す`);
+        return false;
+      }
+      console.log(`「${name}」に足せなかったので、少しおいて足し直す（${attempt} 回目。${error.message.split('\n')[0]}）`);
+      await sleep(POLL);
+    }
+  }
 }
 
 async function setWhatToTest(appId, buildId, text) {
@@ -103,15 +127,11 @@ async function main() {
 
   // 3. グループに足す（全部の版が自動で届く内部のグループは、足さなくても届く）
   const { data: groups } = await all(`/betaGroups?filter[app]=${app.id}&fields[betaGroups]=name,isInternalGroup,hasAccessToAllBuilds&limit=200`);
+  const missed = [];
   for (const group of groups) {
     const { name, isInternalGroup, hasAccessToAllBuilds } = group.attributes;
     if (isInternalGroup && hasAccessToAllBuilds) continue;
-    try {
-      await api('POST', `/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] });
-      console.log(`「${name}」に足した`);
-    } catch (error) {
-      warn(`「${name}」に足せなかった（${error.message}）`);
-    }
+    if (!(await addToGroup(group, build))) missed.push(name);
   }
 
   // 4. 外部のグループがあれば審査に出し、通るのを待つ
@@ -136,7 +156,11 @@ async function main() {
     else if (!approved) console.log('外部テストの審査が 15 分で終わらなかった。外部テスターが使える前の版を 1 つ残し、次に版を送るときに中止する');
   }
 
-  // 5. 古い版のテストを中止する
+  // 5. 古い版のテストを中止する（足せなかったグループがあれば、そのテスターが使える版を残すため、中止しない）
+  if (missed.length > 0) {
+    warn(`「${missed.join('」「')}」に版 ${buildNumber} を足せなかったので、古い版は中止しない。手で足してから、古い版を中止する`);
+    return;
+  }
   const { data: builds, included } = await all(
     `/builds?filter[app]=${app.id}&filter[expired]=false&filter[preReleaseVersion.platform]=IOS&include=buildBetaDetail,appStoreVersion` +
       '&fields[builds]=version,uploadedDate,buildBetaDetail,appStoreVersion&fields[buildBetaDetails]=externalBuildState&limit=200',
