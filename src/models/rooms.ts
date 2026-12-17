@@ -49,6 +49,29 @@ export type Reservation = {
   hidden: boolean;
 };
 
+/**
+ * チェックイン・利用確認を待っている自分の予約（CoCoToru の「リマインド・チェックイン一覧」の 1 件）。
+ * いつから出るか・答えないと何分で自動で取り消されるかは、CoCoToru の管理者が決める
+ */
+export type CheckinItem = {
+  /** チェックイン・利用確認の ID（予約の ID とは別） */
+  id: string;
+  /** checkin: チェックインを待っている、confirm: 使うかどうかの確認（利用確認）を待っている */
+  kind: 'checkin' | 'confirm';
+  /** 会議室の名前（CoCoToru の名前のまま） */
+  roomName: string;
+  /** 始まる日（日をまたぐ予約は、始まる日の 24:00 までに切る） */
+  date: string;
+  start: number;
+  end: number;
+  title: string;
+  /** 主催者の名前（なければ空） */
+  organizer: string;
+};
+
+/** チェックイン・利用確認への答え: チェックインする・使う（確定する）・使わない（予約を取り消す） */
+export type CheckinAnswer = 'checkin' | 'confirm' | 'cancel';
+
 /** 予約できる時間の決まり（CoCoToru の設定） */
 export type RoomRules = {
   /** 予約できる時刻の始まりと終わり（分） */

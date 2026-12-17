@@ -166,8 +166,8 @@ export function rulesOf(html: string): RoomRules {
   return close > open ? { open, close, step, maxDays, days: both.length > 0 ? both : FALLBACK_RULES.days } : FALLBACK_RULES;
 }
 
-/** 'YYYY-MM-DD HH:MM:SS' → 日と分 */
-function whenOf(text: unknown): { date: string; minutes: number } | null {
+/** 'YYYY-MM-DD HH:MM:SS' → 日と分（チェックインの一覧も使う: checkin.ts） */
+export function whenOf(text: unknown): { date: string; minutes: number } | null {
   const m = typeof text === 'string' ? text.match(/^(\d{4})[-/](\d{2})[-/](\d{2})[ T](\d{2}):(\d{2})/) : null;
   return m ? { date: `${m[1]}-${m[2]}-${m[3]}`, minutes: Number(m[4]) * 60 + Number(m[5]) } : null;
 }

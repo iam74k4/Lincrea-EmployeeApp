@@ -90,8 +90,8 @@ export function useSheetItem<T>() {
   return { ...state, show, close };
 }
 
-/** 予約を取り消す前に聞く文（place は「品川 会議室-1」など） */
-export function cancelQuestion(r: Reservation, place: string): string {
+/** 予約を取り消す前に聞く文（place は「品川 会議室-1」など。チェックインの一覧の利用確認の取消も使う） */
+export function cancelQuestion(r: Pick<Reservation, 'date' | 'start' | 'end' | 'title'> & { repeating?: boolean }, place: string): string {
   const what = [place, `${dateLabel(r.date)} ${rangeText(r.start, r.end)}`, r.title].filter(Boolean).join('\n');
   const notes = ['取り消した予約は元に戻せません。', r.repeating ? '繰り返し予約のうち、この予約のみ取り消します。' : null].filter(Boolean).join('\n');
   return `以下の予約を取り消します。よろしいですか？\n\n${what}\n\n${notes}`;

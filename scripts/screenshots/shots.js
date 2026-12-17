@@ -26,7 +26,8 @@ const roomSelect = async (p) => {
 const myBooking = async (p) => {
   await rooms(p);
   await tapTop(p, '予約一覧', { lowest: true, wait: 3000 });
-  await tapTop(p, '16:00〜17:30', { exact: false, wait: 2500 });
+  // 一覧の上のチェックイン・利用確認の行にも同じ時刻が出るので、下の予約一覧の行を押す
+  await tapTop(p, '16:00〜17:30', { exact: false, lowest: true, wait: 2500 });
 };
 const vouchers = async (p) => {
   await open('金券')(p);

@@ -14,19 +14,22 @@ import { loadTimsMe } from '../employee/employeeSource';
 import type { Session } from '../auth/login';
 import { todayString } from '../core/clock';
 import {
+  answerDemoCheckin,
   cancelDemoReservation,
   createDemoReservation,
   DEMO_ROOM_RULES,
   DEMO_ROOMS,
   DEMO_SITES,
+  demoCheckins,
   demoMyReservations,
   demoReservation,
   demoReservationsOn,
   demoRoomReservations,
   updateDemoReservation,
 } from '../demo/demoRooms';
-import type { Reservation, ReservationDraft, Room, RoomRules, RoomSite } from '../models/rooms';
+import type { CheckinAnswer, CheckinItem, Reservation, ReservationDraft, Room, RoomRules, RoomSite } from '../models/rooms';
 import { SignInDeclinedError } from '../server/http';
+import { fetchCheckins, sendCheckinAnswer } from '../server/cocotoru/checkin';
 import { finishSignIn, isSignInFrame, isSignInPage, landedOnCoCoToru, logout, SignInRequiredError, startSignIn, WrongAccountError, type SignInStart } from '../server/cocotoru/client';
 import {
   cancelRoomReservation,
@@ -40,7 +43,7 @@ import {
   updateRoomReservation,
 } from '../server/cocotoru/rooms';
 import { forgetRecentTitles } from './recentTitles';
-import { byTime } from './roomRules';
+import { byTime, checkinProblem } from './roomRules';
 import { requestRoomsSignIn, roomsSignInSettled, settleRoomsSignIn } from './roomsSignIn';
 import { accountsSettled, type LinkedAccount } from '../session/linkedAccounts';
 
@@ -101,6 +104,38 @@ export async function updateReservation(session: Session, id: string, draft: Res
 export async function cancelReservation(session: Session, id: string): Promise<void> {
   if (session.demo) cancelDemoReservation(id);
   else await signedIn(session, () => cancelRoomReservation(id), true);
+}
+
+// ---- チェックイン・利用確認（CoCoToru の「リマインド・チェックイン一覧」。src/server/cocotoru/checkin.ts） ----
+
+/** いまチェックイン・利用確認ができる自分の予約（始まる順。いつ出るかは CoCoToru の管理者の設定で決まる） */
+export async function loadCheckins(session: Session, options: Options = {}): Promise<CheckinItem[]> {
+  if (session.demo) return demoCheckins();
+  return signedIn(session, () => fetchCheckins(options));
+}
+
+/**
+ * チェックイン・利用確認に答える（チェックイン・確定する・取消。取消は予約を取り消す）。
+ * 送る直前に一覧を読み直し、まだ答えられるもので、答えがその種類に合うときだけ送る（受付時間を過ぎたもの・済んだものには送らない）
+ */
+export async function answerCheckin(session: Session, id: string, answer: CheckinAnswer): Promise<void> {
+  const check = (list: readonly CheckinItem[]) => {
+    const problem = checkinProblem(list, id, answer);
+    if (problem) throw new Error(problem);
+  };
+  if (session.demo) {
+    check(demoCheckins());
+    answerDemoCheckin(id, answer);
+    return;
+  }
+  await signedIn(
+    session,
+    async () => {
+      check(await fetchCheckins());
+      await sendCheckinAnswer(id, answer);
+    },
+    true,
+  );
 }
 
 // ---- サインイン ----

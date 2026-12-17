@@ -1,5 +1,6 @@
 // 会議室予約の CoCoToru へのつなぎ（src/server/cocotoru/ と src/rooms/roomsSource.ts）:
 // 返事をアプリの形に直す・会議室の権限・予約の登録・変更・取消の送り方・ログインが切れたら SSO の印で入り直す（1 つずつ・一度だけ）・
+// チェックイン・利用確認（一覧の読み方と答えの送り方）・
 // サインインが要ればシートを頼んで待つ・ログアウトを確かめる・サインインした人を確かめる・たどる先を絞る・
 // 端末を別の人が使うとき（ログアウトとログインの前に端末のクッキーを消す・本人と確かめる前のサインインで読まない）。
 // 中身は作り物（実際の予約・名前は使わない）。
@@ -44,11 +45,15 @@ import {
   updateRoomReservation,
   type RawEvent,
 } from '../server/cocotoru/rooms';
+import { checkinsOf, sendCheckinAnswer, type RawCheckin } from '../server/cocotoru/checkin';
+import { checkinProblem } from '../rooms/roomRules';
 import { roomsSignInRequested, settleRoomsSignIn } from '../rooms/roomsSignIn';
 import {
+  answerCheckin,
   cancelReservation,
   confirmRoomsSignIn,
   forgetRooms,
+  loadCheckins,
   loadMyReservations,
   loadRoomsBase,
   ROOMS_SIGN_IN_NEEDED,
@@ -894,5 +899,110 @@ describe('会議室予約の読み先（roomsSource）', () => {
     first.abort(); // 先に開いた画面を閉じた
     await expect(loadMyReservations(real)).resolves.toEqual([]);
     expect(await closed).toBeInstanceOf(CanceledError);
+  });
+});
+
+describe('チェックイン・利用確認（CoCoToru の「リマインド・チェックイン一覧」）', () => {
+  const real: Session = { username: 'taro' };
+  const demo: Session = { username: 'appreview', demo: true };
+
+  const raw = (over: Partial<RawCheckin> = {}): RawCheckin => ({
+    id: 31,
+    event_actual_code: 1,
+    resource_name: '会議室-1',
+    start_datetime: '2026-12-17 10:00:00',
+    end_datetime: '2026-12-17 11:00:00',
+    event_name: '定例',
+    organizer: { name: '主催 花子' },
+    ...over,
+  });
+
+  /** CoCoToru: 一覧は list を返し、書き込みは sent に書き留める（refuse なら断る） */
+  function cocotoru(list: unknown[], sent: { method: string; url: string; body: unknown }[], options: { refuse?: string } = {}) {
+    mockedFetch.mockImplementation(async (url, init) => {
+      const u = String(url);
+      const hop = entrance(u, true);
+      if (hop) return hop;
+      const method = init?.method ?? 'GET';
+      if (method !== 'GET') {
+        sent.push({ method, url: u, body: init?.body });
+        if (options.refuse) return reply(u, 400, { status: 'error', error_code: 3002, error_msg: 'パラメータが正しくありません', error_detail: options.refuse });
+        return ok(u, null);
+      }
+      if (u.endsWith('/api/remind_checkin_user/get_list_me')) return ok(u, list);
+      return reply(u, 200, '<html></html>');
+    });
+  }
+
+  test('一覧をアプリの形にする（18 は利用確認、ほかはチェックイン。始まる順。日をまたぐ予約は 24:00 まで。読めない項目は外す）', () => {
+    expect(
+      checkinsOf([
+        raw({ id: 32, event_actual_code: 18, start_datetime: '2026-12-17 13:00:00', end_datetime: '2026-12-17 14:30:00' }),
+        raw(),
+        raw({ id: '33', start_datetime: '2026-12-17 18:00:00', end_datetime: '2026-12-18 09:00:00', organizer: null, event_name: null }),
+        raw({ id: 'x' }),
+        raw({ id: 34, start_datetime: '' }),
+        raw({ id: 35, end_datetime: '2026-12-17 09:00:00' }),
+        null,
+      ]),
+    ).toEqual([
+      { id: '31', kind: 'checkin', roomName: '会議室-1', date: '2026-12-17', start: 600, end: 660, title: '定例', organizer: '主催 花子' },
+      { id: '32', kind: 'confirm', roomName: '会議室-1', date: '2026-12-17', start: 780, end: 870, title: '定例', organizer: '主催 花子' },
+      { id: '33', kind: 'checkin', roomName: '会議室-1', date: '2026-12-17', start: 1080, end: 1440, title: '', organizer: '' },
+    ]);
+    expect(() => checkinsOf({})).toThrow(CoCoToruShapeError);
+  });
+
+  test('答えてよいか: 一覧にあるもので、種類に合う答え（チェックインには「チェックイン」、利用確認には「確定する」「取消」）だけ', () => {
+    const list = checkinsOf([raw(), raw({ id: 32, event_actual_code: 18 })]);
+    expect(checkinProblem(list, '31', 'checkin')).toBeNull();
+    expect(checkinProblem(list, '32', 'confirm')).toBeNull();
+    expect(checkinProblem(list, '32', 'cancel')).toBeNull();
+    expect(checkinProblem(list, '31', 'cancel')).toBe('この予約には実行できない操作です。');
+    expect(checkinProblem(list, '32', 'checkin')).toBe('この予約には実行できない操作です。');
+    expect(checkinProblem(list, '99', 'checkin')).toBe('対象の予約が見つかりませんでした。受付時間が過ぎたか、すでに処理済みの可能性があります。');
+  });
+
+  test('送る直前に一覧を読み直し、Web 版と同じく本文なしで POST する', async () => {
+    const sent: { method: string; url: string; body: unknown }[] = [];
+    cocotoru([raw(), raw({ id: 32, event_actual_code: 18 })], sent);
+    await expect(loadCheckins(real)).resolves.toHaveLength(2);
+    await answerCheckin(real, '31', 'checkin');
+    await answerCheckin(real, '32', 'confirm');
+    await answerCheckin(real, '32', 'cancel');
+    expect(sent).toEqual([
+      { method: 'POST', url: `${COCOTORU}/api/remind_checkin_user/checkin/31`, body: undefined },
+      { method: 'POST', url: `${COCOTORU}/api/remind_checkin_user/confirm/32`, body: undefined },
+      { method: 'POST', url: `${COCOTORU}/api/remind_checkin_user/cancel/32`, body: undefined },
+    ]);
+  });
+
+  test('一覧にない（受付時間を過ぎた・済んだ）もの、種類に合わない答え、数でない ID は送らない', async () => {
+    const sent: { method: string; url: string; body: unknown }[] = [];
+    cocotoru([raw()], sent);
+    await expect(answerCheckin(real, '99', 'checkin')).rejects.toThrow('対象の予約が見つかりませんでした。');
+    await expect(answerCheckin(real, '31', 'cancel')).rejects.toThrow('この予約には実行できない操作です。');
+    await expect(sendCheckinAnswer('31/../x', 'checkin')).rejects.toThrow('対象の予約が見つかりませんでした。');
+    expect(sent).toEqual([]);
+  });
+
+  test('CoCoToru が断ったら、その理由を画面の文にする', async () => {
+    cocotoru([raw()], [], { refuse: 'チェックイン可能時間外です' });
+    await expect(answerCheckin(real, '31', 'checkin')).rejects.toThrow('チェックイン可能時間外です');
+  });
+
+  test('審査用のデモは見本だけを変え、CoCoToru にはつながない（答えたものは一覧から外れ、取消は予約も取り消す）', async () => {
+    const list = await loadCheckins(demo);
+    expect(list.map((c) => c.kind)).toEqual(['checkin', 'confirm']);
+    const [checkin, confirmItem] = list;
+    await expect(answerCheckin(demo, checkin.id, 'cancel')).rejects.toThrow('この予約には実行できない操作です。');
+    await answerCheckin(demo, checkin.id, 'checkin');
+    expect((await loadCheckins(demo)).map((c) => c.id)).toEqual([confirmItem.id]);
+    const before = (await loadMyReservations(demo)).length;
+    await answerCheckin(demo, confirmItem.id, 'cancel');
+    expect(await loadCheckins(demo)).toEqual([]);
+    expect(await loadMyReservations(demo)).toHaveLength(before - 1);
+    await expect(answerCheckin(demo, checkin.id, 'checkin')).rejects.toThrow('対象の予約が見つかりませんでした。');
+    expect(mockedFetch).not.toHaveBeenCalled();
   });
 });
