@@ -2,8 +2,8 @@
 // 予約は端末のメモリに持つ（予約・変更・取消は、この見本だけを変える。アプリを閉じると元に戻る）。
 // 名前はすべて作り物。予約は今日を中心に、前後の平日に決まった並びで置く（開くたびに同じ見た目になるよう、乱数は日と会議室から作る）。
 import { addDays } from '../core/calendar';
-import type { Person, Reservation, ReservationDraft, ReservationKind, Room, RoomAccess, RoomRules, RoomSite } from '../models/rooms';
-import { conflictsOf, isRoomDay } from '../rooms/roomRules';
+import type { CheckinAnswer, CheckinItem, Person, Reservation, ReservationDraft, ReservationKind, Room, RoomAccess, RoomRules, RoomSite } from '../models/rooms';
+import { byTime, conflictsOf, isPast, isRoomDay } from '../rooms/roomRules';
 import { todayString } from '../core/clock';
 import { DEMO_PERSON } from './demoAccount';
 
@@ -214,6 +214,52 @@ export function cancelDemoReservation(id: string): void {
   const at = list.findIndex((r) => r.id === id && r.editable);
   if (at < 0) throw new Error('予約が見つかりませんでした。');
   list.splice(at, 1);
+}
+
+/** 答えたチェックイン・利用確認の予約（一覧から外す） */
+const answered = new Set<string>();
+
+/** チェックイン・利用確認を待たせる予約（初めて一覧を出したときに決める。答えたり取り消したりしても、ほかの予約が繰り上がらない） */
+let waiting: string[] | null = null;
+
+const CHECKIN_PREFIX = 'checkin-';
+
+/**
+ * 見本のチェックイン・利用確認: 初めて開いたときの、これからの自分の予約の 1 件目はチェックイン、2 件目は利用確認を待っている。
+ * 本物は CoCoToru の管理者が決めた時間だけ出るが、見本は、終わるまでいつ開いても出す（答えたものは外す）
+ */
+export function demoCheckins(): CheckinItem[] {
+  const today = todayString();
+  const now = new Date();
+  waiting ??= reservations()
+    .filter((r) => r.mine && !isPast(r, today, now))
+    .sort(byTime)
+    .slice(0, 2)
+    .map((r) => r.id);
+  return waiting.flatMap((rid, i): CheckinItem[] => {
+    const r = demoReservation(rid);
+    if (!r || answered.has(rid) || isPast(r, today, now)) return [];
+    return [
+      {
+        id: `${CHECKIN_PREFIX}${rid}`,
+        kind: i === 0 ? 'checkin' : 'confirm',
+        roomName: DEMO_ROOMS.find((x) => x.id === r.roomId)?.name ?? '',
+        date: r.date,
+        start: r.start,
+        end: r.end,
+        title: r.title,
+        organizer: r.organizer.name,
+      },
+    ];
+  });
+}
+
+/** 見本のチェックイン・利用確認に答える（答えてよいかは、呼ぶ側が確かめ済み）。取消なら、その予約を取り消す */
+export function answerDemoCheckin(id: string, answer: CheckinAnswer): void {
+  const reservationId = id.startsWith(CHECKIN_PREFIX) ? id.slice(CHECKIN_PREFIX.length) : '';
+  if (!demoReservation(reservationId)) throw new Error('対象の予約が見つかりませんでした。');
+  if (answer === 'cancel') cancelDemoReservation(reservationId);
+  answered.add(reservationId);
 }
 
 function toReservation(id: string, draft: ReservationDraft): Reservation {

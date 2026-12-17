@@ -1,9 +1,9 @@
 // 会議室予約の決まり（読み先によらない計算だけ）: 時刻の文字・重なり・空いている時間・時間割で選ぶ時間（タップ・長押し・つまみ・下の帯の長さとずらし・会議室の選び直し）・
-// 登録した予約の見つけ方・時間割の上で変えられる予約・見る日・入力の確かめ。
+// 登録した予約の見つけ方・時間割の上で変えられる予約・見る日・入力の確かめ・チェックインを見に行くとき・チェックインに答えてよいか。
 // 「いま」は日本の時刻で比べる（CoCoToru の予約は日本の時刻。core/clock の japanTime）。today は core/clock の todayString（日本の暦の日）。
 import { addDays, dateOf, isNationalHoliday } from '../core/calendar';
 import { japanTime } from '../core/clock';
-import type { Reservation, ReservationDraft, Room, RoomRules } from '../models/rooms';
+import type { CheckinAnswer, CheckinItem, Reservation, ReservationDraft, Room, RoomRules } from '../models/rooms';
 
 /** 分 → 'HH:MM' */
 export function hm(minutes: number): string {
@@ -309,4 +309,30 @@ export function draftProblem(
   } else if (draft.date < today || (draft.date === today && draft.start < nowMin)) return '過去の日時は予約できません。';
   if (draft.date > addDays(today, rules.maxDays)) return `予約可能な期間は ${rules.maxDays} 日先までです。`;
   return null;
+}
+
+/**
+ * 予約が始まってから、チェックインの一覧を見に行く分（会社の CoCoToru では、チェックインは開始の時刻に出て、5 分で自動で取り消される。
+ * 管理者の設定〔AUTO_CANCEL〕で変わるが、アプリは読まない。ここが違っても、読み直す間が変わるだけ）
+ */
+export const CHECKIN_WATCH_MINUTES = 5;
+
+/**
+ * いま、自分の予約のどれかが始まったところか（開始から CHECKIN_WATCH_MINUTES 分のあいだ。日本の時刻で比べる）。
+ * 予約一覧は、そのあいだ毎分チェックインの一覧を読み直す（画面を開いたままでも、出たらすぐ見えるように）
+ */
+export function checkinDue(list: readonly Pick<Reservation, 'date' | 'start'>[], now: Date): boolean {
+  const { date, minutes } = japanTime(now);
+  return list.some((r) => r.date === date && minutes >= r.start && minutes < r.start + CHECKIN_WATCH_MINUTES);
+}
+
+/**
+ * チェックイン・利用確認に答えてよいか（送る直前に読んだ一覧と突き合わせる）。答えられないときは、その理由の文（よければ null）。
+ * チェックインには「チェックイン」だけ、利用確認には「確定する」「取消」だけ（Web 版の一覧の押し手と同じ）
+ */
+export function checkinProblem(list: readonly CheckinItem[], id: string, answer: CheckinAnswer): string | null {
+  const item = list.find((c) => c.id === id);
+  if (!item) return '対象の予約が見つかりませんでした。受付時間が過ぎたか、すでに処理済みの可能性があります。';
+  const fits = item.kind === 'checkin' ? answer === 'checkin' : answer !== 'checkin';
+  return fits ? null : 'この予約には実行できない操作です。';
 }

@@ -14,6 +14,7 @@ import type { Reservation, ReservationDraft, Room } from '../models/rooms';
 import {
   canBookOn,
   changeableOnDay,
+  checkinDue,
   closedDaysText,
   conflictsOf,
   draftOf,
@@ -124,6 +125,18 @@ describe('空いている時間', () => {
     expect(isPast(r(600, 660), '2026-12-14', now)).toBe(true);
     expect(isPast(r(600, 661), '2026-12-14', now)).toBe(false);
     expect(isPast(r(600, 660, { date: '2026-12-13' }), '2026-12-14', now)).toBe(true);
+  });
+
+  test('チェックインを見に行くとき（自分の予約が始まってから 5 分のあいだ。日本の時刻で比べる）', () => {
+    const list = [r(600, 660), r(840, 900, { date: '2026-12-15' })];
+    expect(checkinDue(list, jst(2026, 12, 14, 9, 59))).toBe(false);
+    expect(checkinDue(list, jst(2026, 12, 14, 10, 0))).toBe(true);
+    expect(checkinDue(list, jst(2026, 12, 14, 10, 4, 59))).toBe(true);
+    expect(checkinDue(list, jst(2026, 12, 14, 10, 5))).toBe(false);
+    // 別の日の同じ時刻は見ない
+    expect(checkinDue(list, jst(2026, 12, 15, 10, 0))).toBe(false);
+    expect(checkinDue(list, jst(2026, 12, 15, 14, 2))).toBe(true);
+    expect(checkinDue([], jst(2026, 12, 14, 10, 0))).toBe(false);
   });
 });
 
