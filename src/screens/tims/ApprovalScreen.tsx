@@ -1,11 +1,13 @@
 // 承認待ち（ページの frmApply の承認待ちタブ）: あなたが承認する申請と勤務表。選んでまとめて承認できる（一括却下は作らない。却下は 1 件ずつ理由を書く）。
+// いちばん上の行から、チームの有休取得日数を開く。
 // ページはタイトルの文字で探すが、一覧にタイトルは出ていないので、氏名・申請の種別・承認状況から選んで絞る。
+import { router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
 import { bulkApprove, loadPending, loadPendingKinds } from '../../approval/approvalSource';
 import { kindsOfLabel, matchesPending, PENDING_STATES, pendingChoices, type PendingKind, type PendingPerson, type PendingState } from '../../approval/pendingFilter';
 import { loadTimsMe } from '../../employee/employeeSource';
-import { Button, Empty, Loaded, Note, Section } from '../../components/ui/kit';
+import { Button, Empty, Loaded, Note, Row, Section } from '../../components/ui/kit';
 import { SelectField } from '../../components/ui/pickers';
 import { useReloadOnFocus, useServerData } from '../../components/ui/useServerData';
 import { confirm, notify, useWrite } from '../../components/ui/useWrite';
@@ -101,6 +103,9 @@ export function ApprovalScreen() {
       }
       header={
         <>
+          <Section>
+            <Row first label="チームの有休取得日数" onPress={() => router.push('/tims/team-leave')} />
+          </Section>
           <Section>
             <SelectField
               first

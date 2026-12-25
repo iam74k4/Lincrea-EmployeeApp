@@ -375,3 +375,22 @@ export type FuriDayFix = {
 
 /** 遅刻・早退の申請の取消で、勤務表の印を外す日 */
 export type LateMarkClear = { date: string; empNo: string; empName: string; empClass: string; workType: string; kind: '遅刻' | '早退' };
+
+/** 自分が承認者になっているメンバー（チームの有休取得日数） */
+export type TeamMember = {
+  empNo: string;
+  name: string;
+  /** 承認済の勤務表の最後の月（'YYYY-MM'。なければ null） */
+  lastApprovedMonth: string | null;
+  /** システムを使い始めた日 */
+  useStartDate: string | null;
+};
+
+/** 勤務表で有休を取った 1 行（minutes は時間単位のときの分） */
+export type TeamLeaveUse = { empNo: string; date: string; kind: string; minutes: number };
+
+/** 承認済の有休の申請（to が null なら from の 1 日） */
+export type TeamLeaveApply = { empNo: string; from: string; to: string | null; kind: string; minutes: number };
+
+/** メンバーが取った有休（minutes は、時間単位で取った合計の分） */
+export type MemberLeave = { empNo: string; name: string; days: number; minutes: number };

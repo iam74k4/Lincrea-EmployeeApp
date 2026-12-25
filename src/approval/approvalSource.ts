@@ -3,15 +3,18 @@
 // 一括却下は作らない（ページは理由なしで却下する。却下は 1 件ずつ理由を書いて行う）。
 import { fetchApply, fetchMonthApply, fetchPending, updateMonthApply } from '../server/ezcraft/tims/apply';
 import { nowStamp, TIMS_TABLES, timsUrl } from '../server/ezcraft/tims/common';
+import { fetchTeam, fetchTeamLeave } from '../server/ezcraft/tims/team';
 import { TIMS_APPLY, TIMS_ATTENDANCE } from '../server/ezcraft/screens';
 import { inTransaction } from '../server/ezcraft/session/write';
 import type { Session } from '../auth/login';
 import { ApplyError, approveStep, decisionMail, emailLookup, loadKindGroups, mailAfter, sendAfterCommit, type DecideResult, type EmailOf, type Mail } from '../apply/applySource';
 import { afterStep, ApproveRuleError, approveColumns, canApprove, type DecidedSteps, type MailFacts } from '../apply/applyRules';
 import * as demo from '../demo/demoApply';
-import type { MonthSummary, PendingFilter, PendingItem, TimsPerson } from '../models/attendance';
+import { DEMO_TEAM, demoTeamLeave } from '../demo/demoTeamLeave';
+import type { MemberLeave, MonthSummary, PendingFilter, PendingItem, TimsPerson } from '../models/attendance';
 import { dashed } from '../core/calendar';
 import type { PendingKind } from './pendingFilter';
+import { leavePeriod, takenLeave } from './teamLeave';
 
 /** 承認待ち（withApproved: 承認済・却下も含める）。新しい順に 1000 件まで。partial なら、それより古い物は入っていない（filter を付けて読めば出る） */
 export async function loadPending(
@@ -27,6 +30,15 @@ export async function loadPending(
 /** 承認待ちの絞り込みの種別（新規申請の 7 種類と勤務表） */
 export async function loadPendingKinds(session: Session, options: { signal?: AbortSignal } = {}): Promise<PendingKind[]> {
   return [...(await loadKindGroups(session, options)), { label: '勤務表', kinds: ['勤務表'] }];
+}
+
+/** 自分が承認者（第1・第2）になっているメンバーの、その年度の有休の取得日数（今年度は今日まで。取得の少ない順） */
+export async function loadTeamLeave(session: Session, me: TimsPerson, year: number, today: string, options: { signal?: AbortSignal } = {}): Promise<MemberLeave[]> {
+  const period = leavePeriod(year, today);
+  const team = session.demo ? DEMO_TEAM : await fetchTeam(me.empNo, today, options);
+  if (team.length === 0) return [];
+  const { uses, applies } = session.demo ? demoTeamLeave(year) : await fetchTeamLeave(team.map((m) => m.empNo), period.from, period.to, options);
+  return takenLeave(team, uses, applies, period);
 }
 
 /** 勤務表の申請のメール（承認依頼・結果のお知らせ。タイトルはページと同じく 今日_名前_勤務表） */
