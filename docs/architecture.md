@@ -154,7 +154,7 @@ flowchart TB
 ## フォルダの地図
 
 ```text
-LincreaApp/
+Lincrea-EmployeeApp/
 ├── AGENTS.md            開発の決まり（層・ルール・コマンド）。エージェントもこれを読む
 ├── app.json             Expo の設定（アイコン・権限の文・プラグイン）。ios/・android/ はここから作る
 ├── docs/                文書（README.md が目次）
