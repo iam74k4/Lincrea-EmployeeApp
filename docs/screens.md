@@ -61,7 +61,7 @@ flowchart TB
 
 画像は審査用のデモ（見本のデータ。[data-flow.md](data-flow.md#審査用のデモ)）を Web で描いて撮ったもので、本物の社員のデータは写っていない。
 iPhone・Android の見た目とは、見出しの戻る矢印・アイコン（Web は Android と同じ Material Symbols）・シートの形・Liquid Glass が少し違う。
-デモで出せない画面（承認者だけの承認待ち・勤務表の承認、閲覧パスワード、サインイン・入り直し）は画像がない。
+デモで出せない画面（承認者だけの承認待ち・勤務表の承認・チームの有休取得日数、閲覧パスワード、サインイン・入り直し）は画像がない。
 画面を変えたら、[scripts/screenshots/](../scripts/screenshots/README.md) で撮り直す。
 
 ## 画面一覧
@@ -75,6 +75,7 @@ iPhone・Android の見た目とは、見出しの戻る矢印・アイコン（
 | `/tims`（`tab`・`month`） | 勤務表・工数・各種申請・承認待ち | `tims/TimsTabs.tsx` → `AttendanceScreen`・`KosuScreen`・`ApplyHomeScreen`・`ApprovalScreen` | | | [勤怠](screens/tims.md) |
 | `/tims/day`（`date`・`emp`） | 勤怠実績登録 | `tims/DayScreen.tsx` | | ✓ | [勤怠](screens/tims.md) |
 | `/tims/member`（`emp`・`month`・`applyNo`） | 勤務表の承認 | `tims/AttendanceScreen.tsx` | | | [勤怠](screens/tims.md) |
+| `/tims/team-leave` | チームの有休取得日数 | `tims/TeamLeaveScreen.tsx` | | | [勤怠](screens/tims.md) |
 | `/tims/apply/new`（`form`・`date`） | 申請の種類（例: 残業申請） | `tims/ApplyScreens.tsx` の `NewApplyScreen` | | ✓ | [勤怠](screens/tims.md) |
 | `/tims/apply/over`（`dates`） | 残業一括申請 | `tims/OverApplyScreen.tsx` | | ✓ | [勤怠](screens/tims.md) |
 | `/tims/apply/[no]` | 申請の詳細 | `tims/ApplyScreens.tsx` の `ApplyDetailScreen` | | | [勤怠](screens/tims.md) |
@@ -171,6 +172,7 @@ flowchart LR
   day -->|"申請の行"| detail
   applyTab -->|"勤務表の行"| member["/tims/member<br/>勤務表の承認"]
   approvalTab -->|"勤務表の行"| member
+  approvalTab -->|"チームの有休取得日数"| teamLeave["/tims/team-leave<br/>チームの有休取得日数"]
   member -->|"日を押す"| day
 ```
 
@@ -215,6 +217,7 @@ flowchart LR
 ### 承認待ち（タブ）と勤務表の承認（`/tims/member`）
 
 - 承認待ち: 「氏名」「申請の種別」「承認状況」（どれも選ぶ欄。重ねると全部に合うもの）。承認状況は、はじめは「承認待ち」（自分の番のもの）。左の丸で選んで「承認（N件）」（一括の却下はない。却下は 1 件ずつ理由を書く）。
+- チームの有休取得日数（`/tims/team-leave`）: 承認待ちのいちばん上の行から開く。自分が第1か第2の承認者になっているメンバーの、年度ごとの取得日数（今日まで。取得の少ない順）。
 - 勤務表の承認: 相手の勤務表（見るだけ）と、下に「承認」のコメントと「却下」「承認」。
 
 ## 給与・賞与明細と住民税の通知書
