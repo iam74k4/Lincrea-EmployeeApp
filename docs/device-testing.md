@@ -11,7 +11,7 @@ Apple の開発者登録やビルドは要らない。Mac で開発用のサー�
 
 ## 開き方
 
-1. Mac で、このフォルダ（LincreaApp）でサーバーを起動する
+1. Mac で、このフォルダ（Lincrea-EmployeeApp）でサーバーを起動する
 
    ```bash
    npm run device
@@ -128,7 +128,7 @@ Touch ID は、指紋の機種（iPhone SE (3rd generation)）のシミュレー
    - Mac に Xcode を入れ、Xcode → Settings → Accounts に Apple ID を入れる（無料の Apple ID でもよい）
    - iPhone をケーブルで Mac につなぎ、「このコンピュータを信頼」を許可する
    - iPhone の 設定 → プライバシーとセキュリティ → デベロッパモード をオンにする（iPhone が再起動する）
-2. 先にサーバー（`npm run device`）を動かしておき、別のターミナルで、このフォルダ（LincreaApp）で
+2. 先にサーバー（`npm run device`）を動かしておき、別のターミナルで、このフォルダ（Lincrea-EmployeeApp）で
 
    ```bash
    LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 npx expo run:ios --device --no-bundler

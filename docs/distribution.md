@@ -226,7 +226,7 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
    - App Store Connect →「ユーザとアクセス」→「統合」→「App Store Connect API」→「チームキー」→「＋」。アクセスは **Admin**
      （Xcode が配布用の証明書を用意するのに要る）。キーのファイル（AuthKey_XXXX.p8）は一度しかダウンロードできない
    - **キーは、GitHub の Environment「testflight」にだけ置く**（リポジトリ全体の Secrets には置かない）
-     1. GitHub の LincreaApp →「Settings」→「Environments」→「New environment」→ 名前 `testflight`
+     1. GitHub の Lincrea-EmployeeApp →「Settings」→「Environments」→「New environment」→ 名前 `testflight`
      2. 「Deployment branches and tags」→「Selected branches and tags」→ `develop` と `hotfix/*` を足す
         （ほかのブランチ・プルリクエストの Actions からは、キーを読めない）
      3. （できれば）「Required reviewers」に自分を入れる（送る前に、Actions の画面で「Approve」を押すまで待つ。
