@@ -7,15 +7,15 @@ import { slash } from '../core/calendar';
 /** 承認・却下で書く物（理由は呼ぶ側が足す） */
 export type ApprovalStep = Omit<ApplyChange, 'comment'>;
 
-/** 新規申請の 7 種類（ページの frmApply の新規申請タブ） */
+/** 新規申請の 7 種類（ページの frmApply の新規申請タブ）。short は、承認待ちの絞り込みに出す短い名前 */
 export const APPLY_FORMS = [
-  { form: 'frmApply_zangyo', label: '残業申請', note: '残業又は深夜勤務をする場合に使用' },
-  { form: 'frmApply_yukyu', label: '有給休暇申請', note: '有給休暇を取得する場合に使用' },
-  { form: 'frmApply_chikokuSotai', label: '遅刻早退申請', note: '遅刻・早退をする場合に使用' },
-  { form: 'frmApply_kyuzitu', label: '休日出勤申請', note: '休日に出勤する場合に使用' },
-  { form: 'frmApply_daikyu', label: '代休申請', note: '休日に出勤し、その分別の日に休暇を取得する場合に使用' },
-  { form: 'frmApply_hurikyu', label: '振休申請', note: '休日を通常出勤日に振り替える場合に使用' },
-  { form: 'frmApply_tokkyu', label: '特別休暇申請', note: '特別休暇を取得する場合に使用' },
+  { form: 'frmApply_zangyo', label: '残業申請', short: '残業', note: '残業又は深夜勤務をする場合に使用' },
+  { form: 'frmApply_yukyu', label: '有給休暇申請', short: '有休', note: '有給休暇を取得する場合に使用' },
+  { form: 'frmApply_chikokuSotai', label: '遅刻早退申請', short: '遅刻早退', note: '遅刻・早退をする場合に使用' },
+  { form: 'frmApply_kyuzitu', label: '休日出勤申請', short: '休日出勤', note: '休日に出勤する場合に使用' },
+  { form: 'frmApply_daikyu', label: '代休申請', short: '代休', note: '休日に出勤し、その分別の日に休暇を取得する場合に使用' },
+  { form: 'frmApply_hurikyu', label: '振休申請', short: '振休', note: '休日を通常出勤日に振り替える場合に使用' },
+  { form: 'frmApply_tokkyu', label: '特別休暇申請', short: '特別休暇', note: '特別休暇を取得する場合に使用' },
 ] as const;
 
 export type ApplyForm = (typeof APPLY_FORMS)[number]['form'];

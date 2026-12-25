@@ -34,6 +34,7 @@ import { assignmentOn } from '../employee/assignment';
 import type { Approver } from '../models/employee';
 import type { ApplyFields, FuriDayFix, LeaveBalance, PendingItem, TimsPerson, WorkApply } from '../models/attendance';
 import {
+  APPLY_FORMS,
   actionsOf,
   afterStep,
   applyTitle,
@@ -72,6 +73,16 @@ export async function loadKinds(session: Session, form: ApplyForm, options: { si
   const kinds = (await applyTypes(options)).filter((t) => t.formId === form).map((t) => t.type);
   if (kinds.length === 0) throw new ApplyError(`申請区分マスタ（m_apply_type）に ${form} がありません`);
   return kinds;
+}
+
+/** 新規申請の 7 種類ごとの申請区分（承認待ちの絞り込み。遅刻早退は、loadKinds と同じくラジオの文字） */
+export async function loadKindGroups(session: Session, options: { signal?: AbortSignal } = {}): Promise<{ label: string; kinds: string[] }[]> {
+  const types = session.demo ? [] : await applyTypes(options);
+  const kindsOf = (form: ApplyForm) => {
+    if (form === 'frmApply_chikokuSotai') return ['遅刻', '早退'];
+    return session.demo ? demo.demoKinds(form) : types.filter((t) => t.formId === form).map((t) => t.type);
+  };
+  return APPLY_FORMS.map(({ form, short }) => ({ label: short, kinds: kindsOf(form) }));
 }
 
 /** 残りを出す休暇の種類（有給・特別休暇の画面の「付与」タブ） */
