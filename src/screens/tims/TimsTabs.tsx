@@ -44,7 +44,7 @@ export function TimsTabs({ tab: asked, onTab, month: initialMonth }: { tab: Tims
   const tab = asked === 'approval' && !approver ? 'sheet' : asked;
 
   const pending = useServerData(
-    async (signal) => (approver && me.data ? (await loadPending(session, me.data, false, '', { signal })).filter((it) => it.status === '申請中').length : 0),
+    async (signal) => (approver && me.data ? (await loadPending(session, me.data, false, { signal })).items.filter((it) => it.status === '申請中').length : 0),
     [session, approver, me.data],
   );
   useReloadOnFocus(pending.reloadIfStale);

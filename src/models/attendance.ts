@@ -231,6 +231,14 @@ export type PendingItem = {
   approve2Date: string | null;
 };
 
+/** 承認待ちの絞り込み（いくつかあれば、全部に合う物）。empNo・kinds・status が空なら、その条件では絞らない */
+export type PendingFilter = {
+  empNo: string;
+  /** 申請区分（PendingItem の kind。勤務表の申請は '勤務表'） */
+  kinds: readonly string[];
+  status: '' | '承認済' | '却下';
+};
+
 /** 休暇の残り（有休・リフレッシュ休暇・介護休暇・看護休暇） */
 export type LeaveBalance = {
   kind: string;

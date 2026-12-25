@@ -1,9 +1,9 @@
 // 勤怠の申請・承認（ページの frmApply と frmApply_* の 7 種類、勤務表の承認）の読み書き。SQL と書く列は、ページと同じ。
 // 組み立て（確かめの順・状態の決め方・メール）は src/apply/applySource.ts。
-import type { ApplyChange, DayRecord, FuriDayFix, LateMarkClear, NewApply, PendingItem, WorkApply } from '../../../models/attendance';
+import type { ApplyChange, DayRecord, FuriDayFix, LateMarkClear, NewApply, PendingFilter, PendingItem, WorkApply } from '../../../models/attendance';
 import { TIMS_APPLY } from '../screens';
 import { getData, ShapeError, type RunScreen } from '../session/client';
-import { joinSql, likeText, sql, type Sql } from '../session/sql';
+import { joinSql, sql, type Sql } from '../session/sql';
 import type { Writer, WriteRow } from '../session/write';
 import { calendarDateOf, countOf, textOf } from '../values';
 import { approverColumns, slash, statusOf, timeText, toDayRecord, toMonthSummary, toWorkApply, ymNumber, type ReadOptions } from './common';
@@ -73,29 +73,42 @@ export async function fetchMyApplies(empNo: string, statuses: readonly string[],
   return rows.map(toPending);
 }
 
+/** 承認待ちを一度に読む件数 */
+const PENDING_LIMIT = 1000;
+
 /**
  * 承認待ち（ページの getMyApprovalData）。管理者は承認者の条件を付けない。
- * withApproved は「承認済も含める」（自分が承認者の申請すべて）
+ * withApproved なら、承認の番に関わらず、自分が承認者の申請すべて（承認済・却下も）。partial は、上限で切られて古い物が入っていないか
  */
-export async function fetchPending(me: string, isAdmin: boolean, withApproved: boolean, text: string, options: ReadOptions = {}): Promise<PendingItem[]> {
+export async function fetchPending(
+  me: string,
+  isAdmin: boolean,
+  withApproved: boolean,
+  filter: PendingFilter | undefined,
+  options: ReadOptions = {},
+): Promise<{ items: PendingItem[]; partial: boolean }> {
   const mine = withApproved
     ? sql` and (approver_id1 = ${me} or approver_id2 = ${me})`
     : sql` and ((approver_id1 = ${me} and approve_dt1 is null) or (approver_id2 = ${me} and approve_dt2 is null and approve_dt1 <> ''))`;
   const who = isAdmin ? sql`` : mine;
   const open = withApproved ? sql`` : sql` and apply_status = '申請中'`;
-  const q = text.replace(/#/g, '').trim();
-  const like = `%${likeText(q)}%`;
-  const applyText = q ? sql` and apply_title like ${like}` : sql``;
-  const monthText = q ? sql` and concat(work_ym, '_', emp_nm, '_勤務表') like ${like}` : sql``;
-  const { rows } = await getData(
+  const emp = filter?.empNo ? sql` and emp_no = ${filter.empNo}` : sql``;
+  const status = filter?.status ? sql` and apply_status = ${filter.status}` : sql``;
+  // 勤務表の申請は別の表なので、種別で絞ったら、選んでいない側の表からは 1 件も読まない
+  const kinds = filter?.kinds ?? [];
+  const applyKinds = kinds.filter((k) => k !== '勤務表');
+  const none = sql` and 1 = 0`;
+  const applyKind = kinds.length === 0 ? sql`` : applyKinds.length > 0 ? sql` and apply_tp in (${applyKinds})` : none;
+  const monthKind = kinds.length === 0 || kinds.includes('勤務表') ? sql`` : none;
+  const { rows, truncated } = await getData(
     unionList(
-      sql`apply_status <> '取消'${who}${open}${applyText} and apply_tp <> '欠勤'`,
-      sql`apply_status <> '取消'${isAdmin ? sql` and apply_no >= 20000000` : mine}${open}${monthText}`,
-      1000,
+      sql`apply_status <> '取消'${who}${open}${status}${emp}${applyKind} and apply_tp <> '欠勤'`,
+      sql`apply_status <> '取消'${isAdmin ? sql` and apply_no >= 20000000` : mine}${open}${status}${emp}${monthKind}`,
+      PENDING_LIMIT,
     ),
     { screen, ...options, allowPartial: true },
   );
-  return rows.map(toPending);
+  return { items: rows.map(toPending), partial: truncated || rows.length >= PENDING_LIMIT };
 }
 
 /** 申請を1件読む（ページの getApplyData L3680-3755）。なければ null */

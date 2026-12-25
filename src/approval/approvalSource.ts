@@ -6,16 +6,27 @@ import { nowStamp, TIMS_TABLES, timsUrl } from '../server/ezcraft/tims/common';
 import { TIMS_APPLY, TIMS_ATTENDANCE } from '../server/ezcraft/screens';
 import { inTransaction } from '../server/ezcraft/session/write';
 import type { Session } from '../auth/login';
-import { ApplyError, approveStep, decisionMail, emailLookup, mailAfter, sendAfterCommit, type DecideResult, type EmailOf, type Mail } from '../apply/applySource';
+import { ApplyError, approveStep, decisionMail, emailLookup, loadKindGroups, mailAfter, sendAfterCommit, type DecideResult, type EmailOf, type Mail } from '../apply/applySource';
 import { afterStep, ApproveRuleError, approveColumns, canApprove, type DecidedSteps, type MailFacts } from '../apply/applyRules';
 import * as demo from '../demo/demoApply';
-import type { MonthSummary, PendingItem, TimsPerson } from '../models/attendance';
+import type { MonthSummary, PendingFilter, PendingItem, TimsPerson } from '../models/attendance';
 import { dashed } from '../core/calendar';
+import type { PendingKind } from './pendingFilter';
 
-/** 承認待ち（withApproved: 承認済も含める） */
-export async function loadPending(session: Session, me: TimsPerson, withApproved: boolean, text: string, options: { signal?: AbortSignal } = {}): Promise<PendingItem[]> {
-  if (session.demo) return demo.demoPending(withApproved);
-  return fetchPending(me.empNo, me.isAdmin, withApproved, text, options);
+/** 承認待ち（withApproved: 承認済・却下も含める）。新しい順に 1000 件まで。partial なら、それより古い物は入っていない（filter を付けて読めば出る） */
+export async function loadPending(
+  session: Session,
+  me: TimsPerson,
+  withApproved: boolean,
+  { filter, ...options }: { signal?: AbortSignal; filter?: PendingFilter } = {},
+): Promise<{ items: PendingItem[]; partial: boolean }> {
+  if (session.demo) return { items: demo.demoPending(withApproved), partial: false };
+  return fetchPending(me.empNo, me.isAdmin, withApproved, filter, options);
+}
+
+/** 承認待ちの絞り込みの種別（新規申請の 7 種類と勤務表） */
+export async function loadPendingKinds(session: Session, options: { signal?: AbortSignal } = {}): Promise<PendingKind[]> {
+  return [...(await loadKindGroups(session, options)), { label: '勤務表', kinds: ['勤務表'] }];
 }
 
 /** 勤務表の申請のメール（承認依頼・結果のお知らせ。タイトルはページと同じく 今日_名前_勤務表） */
