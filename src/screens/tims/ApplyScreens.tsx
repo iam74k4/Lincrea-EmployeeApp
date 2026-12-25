@@ -51,7 +51,8 @@ export function ApplyHomeScreen() {
   const state = useServerData(
     async (signal) => {
       const me = await loadTimsMe(session, today, { signal });
-      const statuses = filter === 'open' ? ['申請中', '却下'] : filter === 'done' ? ['承認済'] : [];
+      // 却下は「すべて」にだけ出す（出し直しは別の番号の申請になるので、「申請中」に入れると古い却下が残り続ける）
+      const statuses = filter === 'open' ? ['申請中'] : filter === 'done' ? ['承認済'] : [];
       return loadMyApplies(session, me.empNo, statuses, { signal });
     },
     [session, today, filter],
