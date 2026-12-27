@@ -74,10 +74,12 @@ runs:
       shell: bash
       run: |
         BUILD_NUMBER=$(./scripts/version.sh build-number)
-        node -e 'const fs = require("fs"); const a = JSON.parse(fs.readFileSync("app.json", "utf8")); a.expo.ios.buildNumber = process.argv[1]; a.expo.extra = { ...a.expo.extra, gitSha: process.argv[2] }; fs.writeFileSync("app.json", JSON.stringify(a, null, 2) + "\n");' "$BUILD_NUMBER" "$GITHUB_SHA"
+        # main から版のタグの中身を作るときは、GITHUB_SHA（main の先頭）とちがうことがある
+        SHA=$(git rev-parse HEAD)
+        node -e 'const fs = require("fs"); const a = JSON.parse(fs.readFileSync("app.json", "utf8")); a.expo.ios.buildNumber = process.argv[1]; a.expo.extra = { ...a.expo.extra, gitSha: process.argv[2] }; fs.writeFileSync("app.json", JSON.stringify(a, null, 2) + "\n");' "$BUILD_NUMBER" "$SHA"
         echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
         echo "build-number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
-        echo "ビルド番号: $BUILD_NUMBER（コミット ${GITHUB_SHA::7}）"
+        echo "ビルド番号: $BUILD_NUMBER（コミット ${SHA::7}）"
 
     - name: ios フォルダを作る
       shell: bash
