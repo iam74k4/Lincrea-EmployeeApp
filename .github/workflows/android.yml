@@ -10,7 +10,7 @@
 #   release … アップロード鍵で署名した .aab を作り、Actions の成果物（Artifacts）に 14 日残して、Google Play のテストのトラックに送る。
 #             GitHub の Environment「google-play」の Secrets を使う。始まるのは:
 #             - develop に入ったとき（iOS の TestFlight と同じ）。リポジトリの変数 ANDROID_PLAY_AUTO が true のときだけ。内部テストに送る
-#             - main に版のタグ（v1.0.0 など。scripts/version.sh tag）を打ったとき。これも ANDROID_PLAY_AUTO が true のときだけ
+#             - develop を main へマージして、版のタグ（v1.0.0 など）が打たれたとき。これも ANDROID_PLAY_AUTO が true のときだけ
 #             - 手で始めたとき（Actions のページの「Run workflow」で develop か hotfix/… を選ぶ）。送り先を選べる
 #               （内部テスト・クローズドテスト・送らない〔.aab を残すだけ。最初の1回を Play Console に手で入れるとき〕）
 #
