@@ -55,9 +55,11 @@ runs:
       shell: bash
       run: |
         VERSION_CODE=$(./scripts/version.sh build-number)
-        node -e 'const fs = require("fs"); const a = JSON.parse(fs.readFileSync("app.json", "utf8")); a.expo.android.versionCode = Number(process.argv[1]); a.expo.extra = { ...a.expo.extra, gitSha: process.argv[2] }; fs.writeFileSync("app.json", JSON.stringify(a, null, 2) + "\n");' "$VERSION_CODE" "$GITHUB_SHA"
+        # main から版のタグの中身を作るときは、GITHUB_SHA（main の先頭）とちがうことがある
+        SHA=$(git rev-parse HEAD)
+        node -e 'const fs = require("fs"); const a = JSON.parse(fs.readFileSync("app.json", "utf8")); a.expo.android.versionCode = Number(process.argv[1]); a.expo.extra = { ...a.expo.extra, gitSha: process.argv[2] }; fs.writeFileSync("app.json", JSON.stringify(a, null, 2) + "\n");' "$VERSION_CODE" "$SHA"
         echo "version-code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-        echo "versionCode: $VERSION_CODE（コミット ${GITHUB_SHA::7}）"
+        echo "versionCode: $VERSION_CODE（コミット ${SHA::7}）"
 
     # React Native 0.88 の Android は JDK 17 で作る。Gradle の控え（~/.gradle の部品）も残す
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

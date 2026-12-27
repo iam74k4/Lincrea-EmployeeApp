@@ -10,7 +10,7 @@
 #   release … アップロード鍵で署名した .aab を作り、Actions の成果物（Artifacts）に 14 日残して、Google Play のテストのトラックに送る。
 #             GitHub の Environment「google-play」の Secrets を使う。始まるのは:
 #             - develop に入ったとき（iOS の TestFlight と同じ）。リポジトリの変数 ANDROID_PLAY_AUTO が true のときだけ。内部テストに送る
-#             - main に版のタグ（v1.0.0 など。scripts/version.sh tag）を打ったとき。これも ANDROID_PLAY_AUTO が true のときだけ
+#             - develop を main へマージして、版のタグ（v1.0.0 など）が打たれたとき。これも ANDROID_PLAY_AUTO が true のときだけ
 #             - 手で始めたとき（Actions のページの「Run workflow」で develop か hotfix/… を選ぶ）。送り先を選べる
 #               （内部テスト・クローズドテスト・送らない〔.aab を残すだけ。最初の1回を Play Console に手で入れるとき〕）
 #
@@ -30,8 +30,6 @@ on:
   # true でないときは build を動かし、プルリクエストが使う控えを develop に残す
   push:
     branches: [develop]
-    # タグには、下の paths-ignore は効かない（いつも作る）
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -59,6 +57,10 @@ on:
       - '.github/testflight/**'
   workflow_dispatch:
     inputs:
+      tag:
+        description: "版のタグ（vX.Y.Z）。auto-release.yml が main から付ける。手で始めるときは空のまま"
+        type: string
+        default: ''
       sign:
         description: アップロード鍵で署名した .aab を作る（develop・hotfix/… のときだけ。外すと、作れるかだけを確かめる）
         type: boolean
@@ -82,7 +84,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request'
       || (github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.ANDROID_PLAY_AUTO != 'true')
-      || (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'workflow_dispatch' && inputs.tag == ''
         && !(inputs.sign && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/'))))
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -98,11 +100,12 @@ jobs:
   release:
     if: >-
       (github.event_name == 'push' && vars.ANDROID_PLAY_AUTO == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.sign
+      || (inputs.tag != '' && github.ref == 'refs/heads/main' && vars.ANDROID_PLAY_AUTO == 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.tag == '' && inputs.sign
         && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/')))
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # アップロード鍵は、この Environment にだけ置く（develop・hotfix/…・版のタグのほかからは読めない）
+    # アップロード鍵は、この Environment にだけ置く（develop・hotfix/…・main のほかからは読めない）
     environment: google-play
     # 署名した版は1つずつ作る（versionCode は分の単位なので、同じ分に2つ作ると番号が重なる）
     concurrency:
@@ -110,17 +113,21 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
 
       # 版のタグは、main にあるか・連番か・app.json の version と同じかを確かめてから作る
       - name: 版のタグが正しいか確かめる
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           git fetch --quiet --unshallow origin '+refs/heads/main:refs/remotes/origin/main'
-          ./scripts/version.sh verify "$GITHUB_REF_NAME"
+          ./scripts/version.sh verify "$TAG"
 
       # 古い実行のやり直し（Re-run）で、古いコードを、新しい versionCode の版として作らない（testflight.yml と同じ）
       - name: いまのブランチの先頭か確かめる
-        if: startsWith(github.ref, 'refs/heads/')
+        if: inputs.tag == ''
         run: |
           git fetch --depth=1 origin "$GITHUB_REF"
           if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
@@ -189,7 +196,7 @@ jobs:
       - name: .aab を残す
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-${{ steps.prepare.outputs.version-code }}-${{ github.sha }}
+          name: android-${{ steps.prepare.outputs.version-code }}-${{ inputs.tag || github.sha }}
           path: android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 14
           if-no-files-found: error
@@ -199,14 +206,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-sourcemap-${{ steps.prepare.outputs.version-code }}-${{ github.sha }}
+          name: android-sourcemap-${{ steps.prepare.outputs.version-code }}-${{ inputs.tag || github.sha }}
           path: |
             android/app/build/generated/sourcemaps/react/release/
             android/app/build/outputs/mapping/release/
           retention-days: 90
           if-no-files-found: warn
 
-      # develop に入ったとき・版のタグを打ったときは内部テスト、手で始めたときは選んだ送り先。テスターには Play ストアから届く。
+      # develop に入ったとき・版を出すときは内部テスト、手で始めたときは選んだ送り先。テスターには Play ストアから届く。
       # 送るのは自前のスクリプト（Node の組み込みだけ。よその Action を鍵のそばで動かさない）。
       # 版の説明（テスターに見える「新機能」）は、コミットの1行目
       - name: Google Play に送る

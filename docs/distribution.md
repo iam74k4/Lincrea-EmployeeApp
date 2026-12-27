@@ -69,14 +69,13 @@ Android は、Google Play のテストのトラック（内部テスト・クロ
 | --- | --- | --- |
 | `claude/…` などの作業ブランチ | 直しを作る場所 | プルリクエストを出すと、チェック（check.yml）が動く |
 | **develop** | 直しをまとめる場所。**TestFlight の版の元** | マージするたびに、新しい版が TestFlight に出る（社内の人が使っている版） |
-| **main** | **App Store に公開した版の記録**（いまはまだない） | マージしただけでは何も起きない。版のタグを打つと、そのコミットの版を作って送る。App Store に出すと決めたときに作る |
+| **main** | **App Store に公開した版の記録**（いまはまだない） | develop をマージすると、版のタグが打たれ、そのコミットの版を作って送る。App Store に出すと決めたときに作る |
 
 - いまは App Store には出していない。使う人には TestFlight で配っている（develop が、そのまま使われている版）
 - App Store に公開するときは:
-  1. TestFlight で確かめた develop を、main にマージする（main には直接 push しない）
-  2. main の先頭に版のタグを打つ（`./scripts/version.sh check` で確かめてから `./scripts/version.sh tag`）。
-     Actions が、そのコミットから版を作って TestFlight に送る（下の「版のタグ」）
-  3. App Store Connect で、2 の版（同じビルド番号）を選んで、審査に出す
+  1. TestFlight で確かめた develop を、main にマージする（Create a merge commit。main には直接 push しない）。
+     Actions が版のタグを打ち、そのコミットから版を作って TestFlight に送る（下の「版のタグ」）
+  2. App Store Connect で、1 の版（同じビルド番号）を選んで、審査に出す
 - main は「お客さんに出した版」、develop は「社内で試している版」。直しは、いつも develop に入れてから main へ
 
 ## 使う人に入れてもらう（TestFlight）
@@ -152,9 +151,10 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
 - 表に出る版（1.0.0）は app.json の `version`。上げるときは package.json・package-lock.json も同じ版にして develop へ
   （`npm version 1.0.1 --no-git-tag-version` で後ろの2つが変わる。ずれていると「チェック」が止める）
   - **上げるのは審査に出すときだけ**。TestFlight で試すだけなら、変わるのはビルド番号だけ
-  - **いつ上げるか**: App Store の審査に出したら（タグを打ったら）、すぐ develop の `version` を次（1.0.0 → 1.0.1 や 1.1.0）に上げる。
+  - **いつ上げるか**: App Store の審査に出したら、すぐ develop の `version` を次（1.0.0 → 1.0.1 や 1.1.0）に上げる。
     審査に通った版の番号のまま送ると、Apple に断られる（その番号の版はもう締め切られている。ITMS-90186・90062）
-- **版のタグ**: 審査に出す版ごとに、main の先頭に `v1.0.0` の形で1回だけ打つ。連番だけ（v1.0.0 の次は v1.0.1・v1.1.0・v2.0.0 のどれか）で、
+- **版のタグ**: 審査に出す版ごとに、`v1.0.0` の形で1回だけ打つ。develop を main へマージすると auto-release.yml が打つ
+  （develop を通さずに main へ入れた直しは `./scripts/version.sh tag` で打つ）。連番だけ（v1.0.0 の次は v1.0.1・v1.1.0・v2.0.0 のどれか）で、
   打ち直さない。main に無い・連番でない・`version` とちがうタグは、Actions が送る前に止める
 - ビルド番号は、Actions が作った時の「1970 年からの分」で決める（例 `29412345`。Android の versionCode と同じ）。app.json には書かない。
   2026-12-27 までは日本時間の「年月日.時分」（例 `261121.1830`）だった。いまの形のほうが必ず大きいので、続けて送れる。
@@ -239,8 +239,8 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
      1. GitHub の Lincrea-EmployeeApp →「Settings」→「Environments」→「New environment」→ 名前 `testflight`
      2. 「Deployment branches and tags」→「Selected branches and tags」→ `develop` と `hotfix/*` を足す
         （ほかのブランチ・プルリクエストの Actions からは、キーを読めない）。
-        App Store に出すときは、タグの `v*` も足す。その前に「Settings」→「Rules」で、`v*` のタグの付け替えと削除を禁止し、
-        作れるのを管理者だけにする（タグはどのコミットにも打てるため）
+        App Store に出すときは、`main` も足す（タグは足さない。どのコミットにも打てるため）。
+        あわせて「Settings」→「Rules」で、`v*` のタグの付け替えと削除を禁止する
      3. （できれば）「Required reviewers」に自分を入れる（送る前に、Actions の画面で「Approve」を押すまで待つ。
         依存の部品が乗っ取られても、知らないうちにキーを使われないように）
      4. 同じ画面の「Environment secrets」→「Add environment secret」で、3つ入れる
