@@ -13,13 +13,13 @@ inputs:
 
 outputs:
   build-number:
-    description: 決めたビルド番号（作った日時。日本時間の「年月日.時分」）
+    description: 決めたビルド番号（1970 年からの分）
     value: ${{ steps.number.outputs.build-number }}
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 24
         cache: npm
@@ -27,7 +27,7 @@ runs:
     # node_modules の控え（package-lock.json と patches/ が同じなら、npm ci をしない。1 分半ほど速い）
     - name: node_modules の控え
       id: node-modules
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: node_modules
         key: node-modules-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json', 'patches/**') }}
@@ -65,14 +65,15 @@ runs:
         XCODE=$(xcodebuild -version | tr '\n' ' ' | tr -cs 'A-Za-z0-9.' '-')
         echo "PODS_KEY=pods-v2-${{ runner.os }}-${{ runner.arch }}-${XCODE}-${{ hashFiles('package-lock.json', 'app.json', 'patches/**', 'modules/**') }}" >> "$GITHUB_ENV"
 
-    # ビルド番号は、作った日時（日本時間の「年月日.時分」。例 261121.1830）。いつも前より大きくなる。
+    # ビルド番号は、作った時の「1970 年からの分」（例 29412345）。いつも前より大きくなる。Android の versionCode と同じ決まりで、
+    # どのリポジトリでも scripts/version.sh が決める（2026-12-27 までは日本時間の「年月日.時分」。例 261121.1830）。
     # app.json の ios.buildNumber に入れてから ios フォルダを作る。作ったコミットも extra.gitSha に入れる
     # （どちらも、アプリの下に出る版の名前に使う。問い合わせで、どのコードの版かをたどるため。src/core/appVersion.ts）
     - name: ビルド番号とコミットを決める
       id: number
       shell: bash
       run: |
-        BUILD_NUMBER=$(TZ=Asia/Tokyo date +%y%m%d.%H%M)
+        BUILD_NUMBER=$(./scripts/version.sh build-number)
         node -e 'const fs = require("fs"); const a = JSON.parse(fs.readFileSync("app.json", "utf8")); a.expo.ios.buildNumber = process.argv[1]; a.expo.extra = { ...a.expo.extra, gitSha: process.argv[2] }; fs.writeFileSync("app.json", JSON.stringify(a, null, 2) + "\n");' "$BUILD_NUMBER" "$GITHUB_SHA"
         echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
         echo "build-number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
@@ -84,7 +85,7 @@ runs:
 
     # 前に入れた Pods（React Native の作りおきの部品も入っている）を戻す。合っていれば pod install はすぐ終わる（2 分ほど速い）
     - name: CocoaPods の控え
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ios/Pods
