@@ -20,18 +20,18 @@ afterEach(() => {
 
 it('開発中は「開発」', () => {
   global_.__DEV__ = true;
-  constants.expoConfig = { version: '1.0.0', ios: { buildNumber: '261121.1830' } };
+  constants.expoConfig = { version: '1.0.0', ios: { buildNumber: '29412345' } };
   expect(versionLabel()).toBe('v1.0.0 · 開発');
 });
 
 it('iPhone の配った版: ビルド番号と、作ったコミット（7 文字）', () => {
-  constants.expoConfig = { version: '1.0.0', ios: { buildNumber: '261121.1830' }, extra: { gitSha: '1a2b3c4d5e6f7a8b9c0d' } };
-  expect(versionLabel()).toBe('v1.0.0（261121.1830・1a2b3c4）');
+  constants.expoConfig = { version: '1.0.0', ios: { buildNumber: '29412345' }, extra: { gitSha: '1a2b3c4d5e6f7a8b9c0d' } };
+  expect(versionLabel()).toBe('v1.0.0（29412345・1a2b3c4）');
 });
 
 it('Android の配った版: versionCode をビルド番号として出す（iOS の番号が入っていても、端末の番号を出す）', () => {
   Platform.OS = 'android';
-  constants.expoConfig = { version: '1.0.0', ios: { buildNumber: '261121.1830' }, android: { versionCode: 29351234 }, extra: { gitSha: 'abcdef0123' } };
+  constants.expoConfig = { version: '1.0.0', ios: { buildNumber: '29412345' }, android: { versionCode: 29351234 }, extra: { gitSha: 'abcdef0123' } };
   expect(versionLabel()).toBe('v1.0.0（29351234・abcdef0）');
 });
 

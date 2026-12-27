@@ -12,7 +12,7 @@ LINCREA は TestFlight で配る。develop にプルリクエストをマージ�
                   GitHub Actions「TestFlight に出す」の release（.github/workflows/testflight.yml。macOS 26・Xcode 26）
                                                     │ 0. いまの develop の先頭か確かめる（古い実行のやり直しでは送らない）
                                                     │ 1. チェック（型・lint・テスト）
-                                                    │ 2. ビルド番号とコミットを決める（作った日時。例 261121.1830・1a2b3c4）
+                                                    │ 2. ビルド番号とコミットを決める（1970 年からの分。例 29412345・1a2b3c4）
                                                     │ 3. ios フォルダを作る（npx expo prebuild）→ CocoaPods
                                                     │ 4. Xcode で作る（署名は Xcode が API キーで自動で用意。キーは Environment「testflight」）
                                                     │ 5. App Store Connect に送る。JavaScript のソースマップを Actions に残す
@@ -69,12 +69,14 @@ Android は、Google Play のテストのトラック（内部テスト・クロ
 | --- | --- | --- |
 | `claude/…` などの作業ブランチ | 直しを作る場所 | プルリクエストを出すと、チェック（check.yml）が動く |
 | **develop** | 直しをまとめる場所。**TestFlight の版の元** | マージするたびに、新しい版が TestFlight に出る（社内の人が使っている版） |
-| **main** | **App Store に公開した版の記録**（いまはまだない） | 何も自動では起きない。App Store に出すと決めたときに作る |
+| **main** | **App Store に公開した版の記録**（いまはまだない） | マージしただけでは何も起きない。版のタグを打つと、そのコミットの版を作って送る。App Store に出すと決めたときに作る |
 
 - いまは App Store には出していない。使う人には TestFlight で配っている（develop が、そのまま使われている版）
 - App Store に公開するときは:
   1. TestFlight で確かめた develop を、main にマージする（main には直接 push しない）
-  2. App Store Connect で、その TestFlight の版（同じビルド番号）を選んで、審査に出す。版は作り直さない（TestFlight の版と App Store の版は同じもの）
+  2. main の先頭に版のタグを打つ（`./scripts/version.sh check` で確かめてから `./scripts/version.sh tag`）。
+     Actions が、そのコミットから版を作って TestFlight に送る（下の「版のタグ」）
+  3. App Store Connect で、2 の版（同じビルド番号）を選んで、審査に出す
 - main は「お客さんに出した版」、develop は「社内で試している版」。直しは、いつも develop に入れてから main へ
 
 ## 使う人に入れてもらう（TestFlight）
@@ -145,12 +147,20 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
 
 ## 版の名前と番号
 
-- 表に出る版（1.0.0）は app.json の `version`。上げるときは app.json を書き換えて develop へ
-  - **いつ上げるか**: App Store の審査に出したら、すぐ develop の `version` を次（1.0.0 → 1.0.1 や 1.1.0）に上げる。
+版・タグ・ビルド番号の決まりは、ほかのリポジトリと同じ。守るのは `scripts/version.sh`（どこでも同じ中身。設定は `scripts/version.conf`）。
+
+- 表に出る版（1.0.0）は app.json の `version`。上げるときは package.json・package-lock.json も同じ版にして develop へ
+  （`npm version 1.0.1 --no-git-tag-version` で後ろの2つが変わる。ずれていると「チェック」が止める）
+  - **上げるのは審査に出すときだけ**。TestFlight で試すだけなら、変わるのはビルド番号だけ
+  - **いつ上げるか**: App Store の審査に出したら（タグを打ったら）、すぐ develop の `version` を次（1.0.0 → 1.0.1 や 1.1.0）に上げる。
     審査に通った版の番号のまま送ると、Apple に断られる（その番号の版はもう締め切られている。ITMS-90186・90062）
-- ビルド番号は、Actions が作った日時で決める（日本時間の「年月日.時分」。例 `261121.1830`）。app.json には書かない
+- **版のタグ**: 審査に出す版ごとに、main の先頭に `v1.0.0` の形で1回だけ打つ。連番だけ（v1.0.0 の次は v1.0.1・v1.1.0・v2.0.0 のどれか）で、
+  打ち直さない。main に無い・連番でない・`version` とちがうタグは、Actions が送る前に止める
+- ビルド番号は、Actions が作った時の「1970 年からの分」で決める（例 `29412345`。Android の versionCode と同じ）。app.json には書かない。
+  2026-12-27 までは日本時間の「年月日.時分」（例 `261121.1830`）だった。いまの形のほうが必ず大きいので、続けて送れる。
+  いつ作ったかは `TZ=Asia/Tokyo date -r $((29412345 * 60))`（Mac）で分かる
 - 作ったコミットも、Actions が app.json の `extra.gitSha` に入れる（app.json には書かない）
-- アプリのログイン画面とマイアプリのいちばん下に `v1.0.0（261121.1830・1a2b3c4）` と出る（ビルド番号と、コミットの先頭 7 文字）。
+- アプリのログイン画面とマイアプリのいちばん下に `v1.0.0（29412345・1a2b3c4）` と出る（ビルド番号と、コミットの先頭 7 文字）。
   問い合わせのときは、ここを見てもらう。コミットから、その版のコードを `git show 1a2b3c4` でたどれる
 
 ## 直しを届ける
@@ -169,7 +179,7 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
 ### 急ぎの直し（develop に、まだ出したくない直しが入っているとき）
 
 1. App Store / TestFlight に出している版のコミット（版の名前のかっこの中）から、`hotfix/…` のブランチを作り、直しを入れる
-2. その版がもう App Store の審査に通っていたら、`hotfix/…` の app.json の `version` を上げる（1.0.0 → 1.0.1。同じ番号のままだと Apple に断られる）
+2. その版がもう App Store の審査に通っていたら、`hotfix/…` の版を上げる（1.0.0 → 1.0.1。上の「版の名前と番号」の3つのファイル。同じ番号のままだと Apple に断られる）
 3. Actions →「TestFlight に出す」→「Run workflow」→ ブランチに `hotfix/…` を選び、「TestFlight に送る」をつけて実行
 4. 直しを develop にも入れる（`hotfix/…` から develop へのプルリクエスト。develop の `version` が hotfix より小さければ、合わせて上げる）
 - `hotfix/…` から送れるのは、Environment「testflight」が `hotfix/*` を許しているから（下の「最初に一度だけ」）。
@@ -177,7 +187,7 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
 
 ## 落ちた・おかしいと言われたとき（調べる）
 
-- まず版の名前（`v1.0.0（261121.1830・1a2b3c4）`）を聞く。どのコードの版かが分かる
+- まず版の名前（`v1.0.0（29412345・1a2b3c4）`）を聞く。どのコードの版かが分かる
 - **落ちた**: App Store Connect の TestFlight →「クラッシュ」に、使う人が送ったクラッシュの記録と感想が届く（Xcode の Organizer でも見られる）。
   ネイティブ（Swift・Objective-C）の場所は、送った記号の情報（ExportOptions.plist の uploadSymbols）で読める
 - **画面を描けなかった**: アプリは落ちずに「表示できませんでした」と、エラーの文と版の名前を出す（src/components/AppErrorScreen.tsx）。
@@ -228,7 +238,9 @@ App Store に出すときの「App Review に関する情報」にも、同じ�
    - **キーは、GitHub の Environment「testflight」にだけ置く**（リポジトリ全体の Secrets には置かない）
      1. GitHub の Lincrea-EmployeeApp →「Settings」→「Environments」→「New environment」→ 名前 `testflight`
      2. 「Deployment branches and tags」→「Selected branches and tags」→ `develop` と `hotfix/*` を足す
-        （ほかのブランチ・プルリクエストの Actions からは、キーを読めない）
+        （ほかのブランチ・プルリクエストの Actions からは、キーを読めない）。
+        App Store に出すときは、タグの `v*` も足す。その前に「Settings」→「Rules」で、`v*` のタグの付け替えと削除を禁止し、
+        作れるのを管理者だけにする（タグはどのコミットにも打てるため）
      3. （できれば）「Required reviewers」に自分を入れる（送る前に、Actions の画面で「Approve」を押すまで待つ。
         依存の部品が乗っ取られても、知らないうちにキーを使われないように）
      4. 同じ画面の「Environment secrets」→「Add environment secret」で、3つ入れる

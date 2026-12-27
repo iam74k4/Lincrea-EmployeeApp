@@ -48,7 +48,7 @@ Google Play に出す前に、下の「Google Play に出す前にすること�
   `ANDROID_UPLOAD_KEYSTORE`（鍵のファイルの場所）・`ANDROID_UPLOAD_KEYSTORE_PASSWORD`・`ANDROID_UPLOAD_KEY_ALIAS`・`ANDROID_UPLOAD_KEY_PASSWORD`。
   4つがそろっていなければ、Expo のひな形のデバッグ用の鍵で署名する（手元とプルリクエストでの確かめ用。Google Play は受け付けない）
 - **versionCode**: Actions が、作った時の「1970 年からの分」（例 29412345）を app.json の `android.versionCode` に入れる
-  （.github/actions/prepare-android。iOS のビルド番号の形 261121.1830 を整数にすると、Google Play の上限 2,100,000,000 を超えるので使わない）。
+  （.github/actions/prepare-android。決めるのは scripts/version.sh で、iOS のビルド番号と同じ。Google Play の上限 2,100,000,000 には届かない）。
   app.json には書かない。アプリの下の版の名前には、この番号とコミットが出る（src/core/appVersion.ts）
 - **Actions のワークフロー**（.github/workflows/android.yml。GitHub の ubuntu の実行環境）:
   - プルリクエスト: `build` … 作れるかだけを確かめる（デバッグ用の鍵。Secrets を使わない。10〜15 分ほど。控えがあれば短い）。

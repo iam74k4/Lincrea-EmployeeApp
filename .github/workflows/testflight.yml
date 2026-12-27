@@ -12,6 +12,7 @@
 # 手で始める（Actions のページの「Run workflow」）こともできる:
 #   - develop（または hotfix/…）を選び「TestFlight に送る」をつけたまま → TestFlight に出す
 #   - ほかのブランチ、または「TestFlight に送る」を外す → 作れるかだけを確かめる（送らない）
+# main に打った版のタグ（v1.0.0 など。scripts/version.sh tag）でも、そのコミットから版を作って送る。App Store の審査には、この版を出す。
 # 毎月 1 日にも、develop の版を出し直す（TestFlight の版は 90 日で使えなくなるため。マージがない月にも切らさない）。
 #
 # 要るもの（GitHub の Settings → Environments →「testflight」の Environment secrets。作り方は docs/distribution.md）:
@@ -22,6 +23,8 @@ name: TestFlight に出す
 on:
   push:
     branches: [develop]
+    # タグには、下の paths-ignore は効かない（いつも作る）
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -70,14 +73,14 @@ permissions:
 jobs:
   build:
     if: >-
-      !((github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.upload))
+      !(startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.upload))
         || (startsWith(github.ref, 'refs/heads/hotfix/') && github.event_name == 'workflow_dispatch' && inputs.upload))
     # macOS 26（Xcode 26）。Xcode を上げるときは、ここを書き換えて「送る」を外した手動の実行で確かめる。
     # 2027 年 4 月からは iOS 27 SDK（Xcode 27）で作った版しか送れない（Apple の警告）。それまでに上げる
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/prepare-ios
         with:
           xcode-app: ${{ vars.XCODE_APP }}
@@ -92,12 +95,13 @@ jobs:
 
   release:
     if: >-
-      (github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.upload))
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      || (github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.upload))
       || (startsWith(github.ref, 'refs/heads/hotfix/') && github.event_name == 'workflow_dispatch' && inputs.upload)
     runs-on: macos-26
     # 作って送るのに 20〜40 分、そのあと Apple の処理（30 分まで）と外部テストの審査（15 分まで）を待つ
     timeout-minutes: 120
-    # 署名と送るのに使う API キーは、この Environment にだけ置く（develop・hotfix/… 以外のブランチや、プルリクエストからは読めない）
+    # 署名と送るのに使う API キーは、この Environment にだけ置く（develop・hotfix/…・版のタグのほかからは読めない）
     environment: testflight
     # 送るのは、ブランチをまたいで1つずつ（develop と hotfix/… が同じ分に作ると、ビルド番号が重なり、あとのほうが断られる）。
     # 待てるのは1つだけ: 送っている最中に、ほかの2つのブランチから続けて頼むと、先に待っていたほうは取り消される（Actions に「cancelled」と出る。
@@ -106,11 +110,19 @@ jobs:
       group: testflight-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 版のタグは、main にあるか・連番か・app.json の version と同じかを確かめてから作る
+      - name: 版のタグが正しいか確かめる
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch --quiet --unshallow origin '+refs/heads/main:refs/remotes/origin/main'
+          ./scripts/version.sh verify "$GITHUB_REF_NAME"
 
       # 古い実行のやり直し（Re-run）で、古いコードを、新しいビルド番号の版として送らない（使っている人に、前の版が届いてしまう）。
       # 手順書だけのマージのあとなどで止まったら、Actions の「Run workflow」で develop を選んで出し直す（docs/distribution.md）
       - name: いまのブランチの先頭か確かめる
+        if: startsWith(github.ref, 'refs/heads/')
         run: |
           git fetch --depth=1 origin "$GITHUB_REF"
           if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
@@ -178,7 +190,7 @@ jobs:
       # ソースマップを、ビルド番号の名前で 90 日残す（TestFlight の版の期限と同じ）
       - name: ソースマップを残す
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sourcemap-${{ steps.prepare.outputs.build-number }}-${{ github.sha }}
           path: ${{ runner.temp }}/sourcemap/
